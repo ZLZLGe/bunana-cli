@@ -23,7 +23,8 @@ def post(route, body, access=None):
 with tempfile.TemporaryDirectory(dir=root / ".work") as tmp:
     folder = pathlib.Path(tmp)
     (folder / "home").mkdir()
-    with tarfile.open(root / "artifacts/bunana-0.1.0.tgz") as archive:
+    version = json.loads((root / "package.json").read_text())["version"]
+    with tarfile.open(root / "artifacts" / f"bunana-{version}.tgz") as archive:
         archive.extractall(folder, filter="data")
     auth = post("/api/user/login", {"username":"preview", "password":os.getenv("PREVIEW_PASSWORD", "BuNaNa-Preview-2026")})
     code = post("/api/client/auth/code", {}, auth["access_token"])["code"]

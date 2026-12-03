@@ -1,7 +1,11 @@
 {
   "name": "bunana",
-  "version": "0.1.0",
-  "private": true,
+  "version": "0.1.1",
+  "homepage": "https://bananacode.online/docs/gateway",
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  },
   "description": "BuNaNa 本地 CLI 配置控制台",
   "license": "MIT",
   "type": "module",

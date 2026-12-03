@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import version from './version.cjs'
 import { context, locked } from './storage.js'
 import { logout, pair, refresh } from './session.js'
 import { workspace } from './workspace.js'
@@ -15,7 +16,7 @@ const help =
   'bunana [--code=授权码] [--web | --terminal]\nstatus · refresh · apply 工具 [--model=模型] · test 工具 · restore 工具 [--keep|--replace] · switch 分组 --confirm-key=编号 · doctor · checkin · logout [--restore]'
 async function main() {
   if (args.includes('--help') || words[0] === 'help') return console.log(help)
-  if (args.includes('--version')) return console.log('0.1.0')
+  if (args.includes('--version')) return console.log(version)
   const ctx = context(flag('local-preview')),
     ws = workspace(ctx)
   const restoreChoice = args.includes('--keep')

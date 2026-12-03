@@ -1,3 +1,4 @@
+import version from './version.cjs'
 import path from 'node:path'
 import os from 'node:os'
 import { checkPath, locked, readJSON, writeText, jsonText } from './storage.js'
@@ -49,7 +50,7 @@ export async function pair(ctx, code) {
     const old = readJSON(file(ctx))
     const result = await request(ctx, '/api/client/auth/exchange', {
       method: 'POST',
-      body: { code, device_name: os.hostname(), cli_version: '0.1.0' },
+      body: { code, device_name: os.hostname(), cli_version: version },
     })
     if (!result?.access_token || !result.refresh_token) throw Error('网关没有返回完整会话')
     const next = { ...result, gateway: ctx.gateway }

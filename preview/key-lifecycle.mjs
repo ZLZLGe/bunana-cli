@@ -1,3 +1,4 @@
+import version from '../src/version.cjs'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -11,7 +12,7 @@ const scratch = fs.mkdtempSync(path.resolve('.work/key-')),
 fs.mkdirSync(home)
 execFileSync('tar', [
   '-xzf',
-  path.resolve(process.env.QA_ARCHIVE || 'artifacts/bunana-0.1.0.tgz'),
+  path.resolve(process.env.QA_ARCHIVE || `artifacts/bunana-${version}.tgz`),
   '-C',
   scratch,
 ])

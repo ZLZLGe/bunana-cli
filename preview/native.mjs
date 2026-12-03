@@ -1,4 +1,5 @@
 // Exercise the four external executables in a disposable profile against the local relay.
+import version from '../src/version.cjs'
 import fs from 'node:fs'
 import path from 'node:path'
 import os from 'node:os'
@@ -35,7 +36,7 @@ const env = {
   HTTPS_PROXY: 'http://127.0.0.1:9',
 }
 const opts = { env, cwd: project, timeout: 35000, maxBuffer: 2 * 1024 * 1024 }
-const archive = path.resolve(process.env.QA_ARCHIVE || 'artifacts/bunana-0.1.0.tgz')
+const archive = path.resolve(process.env.QA_ARCHIVE || `artifacts/bunana-${version}.tgz`)
 await run('tar', ['-xzf', archive, '-C', dir])
 const cli = (...args) =>
   run(
