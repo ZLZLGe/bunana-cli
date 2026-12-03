@@ -92,7 +92,12 @@ export async function serve(actions) {
         if (size > 32768) return reject(413)
         chunks.push(chunk)
       }
-      const input = JSON.parse(Buffer.concat(chunks).toString() || '{}')
+      let input
+      try {
+        input = JSON.parse(Buffer.concat(chunks).toString() || '{}')
+      } catch {
+        return reject(400)
+      }
       const verb = url.pathname.slice(5)
       if (!url.pathname.startsWith('/api/')) return reject(404)
       lastPing = Date.now()

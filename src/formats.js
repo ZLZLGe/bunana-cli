@@ -34,8 +34,13 @@ export function document(format, raw) {
     return out
   }
   if (format === 'toml') {
-    validateToml(raw || '')
-    return parseToml(raw || '')
+    try {
+      validateToml(raw || '')
+      return parseToml(raw || '')
+    } catch {
+      // TOML parser diagnostics can include entire lines containing unrelated credentials.
+      throw Error('TOML 配置格式有误，已保留原文件。请检查引号和重复表名。')
+    }
   }
   const errors = []
   const data = parse(raw ?? '{}', errors, { allowTrailingComma: true })
@@ -180,8 +185,12 @@ export function edit(format, raw, keys, desired) {
     for (const key of keys.slice(0, -1)) ptr = ptr[key] ??= {}
     if ('value' in desired) ptr[keys.at(-1)] = desired.value
     else delete ptr[keys.at(-1)]
-    out = patch(raw ?? '', doc).replace(/\r?\n/g, eol)
-    if (!('value' in desired)) out = preserveTomlComments(raw || '', out, eol)
+    try {
+      out = patch(raw ?? '', doc).replace(/\r?\n/g, eol)
+      if (!('value' in desired)) out = preserveTomlComments(raw || '', out, eol)
+    } catch {
+      throw Error('无法更新 TOML 配置，已保留原文件。')
+    }
   } else {
     const source = raw ?? '{}\n'
     const options = {

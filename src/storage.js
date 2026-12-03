@@ -73,7 +73,12 @@ export function readText(file) {
 }
 export function readJSON(file, fallback = null) {
   const raw = readText(file)
-  return raw === null ? fallback : JSON.parse(raw)
+  if (raw === null) return fallback
+  try {
+    return JSON.parse(raw)
+  } catch {
+    throw Error('本地状态文件格式有误，请检查 ' + path.basename(file))
+  }
 }
 export async function writeText(file, value) {
   if (value === null) {
