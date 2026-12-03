@@ -19,7 +19,10 @@ test('Windows 路径、SID 权限参数、带空格和中文的用户名', () =>
       XDG_CONFIG_HOME: 'D:\\xdg',
     },
   }
-  assert.deepEqual(tools.codex.paths(ctx, w), ['D:\\Codex 自定义\\config.toml'])
+  assert.deepEqual(tools.codex.paths(ctx, w), [
+    'D:\\Codex 自定义\\config.toml',
+    'D:\\Codex 自定义\\bunana-models.json',
+  ])
   assert.deepEqual(tools.claude.paths(ctx, w), ['D:\\cl\\settings.json', 'D:\\cl\\.claude.json'])
   assert.equal(tools.gemini.paths(ctx, w)[1], 'D:\\gem\\.gemini\\.env')
   assert.equal(tools.opencode.paths(ctx, w)[0], 'D:\\xdg\\opencode\\opencode.jsonc')

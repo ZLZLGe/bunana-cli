@@ -20,7 +20,11 @@ export async function testTool(ctx, id) {
     !modelsFor(id, boot, token).some((m) => m.id === model && m.protocol === protocol)
   )
     throw Error('当前 Key 或分组无法使用已配置模型')
-  const configs = tool.paths(ctx).map((file) => {
+  const paths = tool.paths(ctx)
+  // Releases through 0.1.2 managed only Codex's TOML. Those profiles remain testable until reconfigured.
+  const hasCatalog = id === 'codex' && Object.hasOwn(book.active, paths[1])
+  const files = id === 'codex' && !hasCatalog ? paths.slice(0, 1) : paths
+  const configs = files.map((file) => {
     if (!Object.hasOwn(book.active, file)) throw Error('配置目录有变化，请重新检查')
     return document(book.active[file].format, readText(checkPath(ctx, file)))
   })
@@ -45,6 +49,12 @@ export async function testTool(ctx, id) {
     selected = first.inferenceModels?.[0]
   }
   if (id === 'codex') {
+    if (
+      hasCatalog &&
+      (first.model_catalog_json !== paths[1] ||
+        !second.models?.some((row) => row.slug === model && row.visibility === 'list'))
+    )
+      throw Error('Codex 的模型列表与配置不一致，请重新同步')
     const p = first.model_providers?.[first.model_provider]
     key = p?.experimental_bearer_token
     url = p?.base_url

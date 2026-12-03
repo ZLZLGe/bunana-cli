@@ -2,11 +2,17 @@ import { session, bootstrap, account, authorized } from './session.js'
 import { checkPath, locked } from './storage.js'
 import { configure, ledger, pendingTool } from './backups.js'
 import { tools, toolFor, usable, modelsFor } from './catalog.js'
-import { detect } from './detect.js'
+import { detect, bundledCodexModels } from './detect.js'
 
 export function workspace(
   ctx,
-  { getBootstrap = bootstrap, call = authorized, getSession = session, version = detect } = {},
+  {
+    getBootstrap = bootstrap,
+    call = authorized,
+    getSession = session,
+    version = detect,
+    codexModels = bundledCodexModels,
+  } = {},
 ) {
   const versions = new Map()
   async function installed(id) {
@@ -33,7 +39,8 @@ export function workspace(
     if (!model) throw Error('所选模型当前不可用，请重新选择')
     const v = await installed(id)
     tool.paths(ctx).forEach((file) => checkPath(ctx, file))
-    const specs = tool.files(ctx, { key, model, models, version: v })
+    const bundled = id === 'codex' ? await codexModels(ctx) : undefined
+    const specs = tool.files(ctx, { key, model, models, version: v, bundled })
     const active = ledger(ctx, id, { resolveActive: true }).active
     if (Object.keys(active).some((file) => !specs.some((spec) => spec.path === file)))
       throw Error('工具配置目录已切换，请先恢复原目录再接入')

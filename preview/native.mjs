@@ -6,6 +6,7 @@ import os from 'node:os'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import assert from 'node:assert/strict'
+import { desktopTurn } from './codex-desktop.mjs'
 function run(...args) {
   const running = promisify(execFile)(...args)
   running.child.stdin?.end()
@@ -103,6 +104,36 @@ const tools = [
 const counts = async () => await (await fetch('http://127.0.0.1:41327/counts')).json()
 let failures = 0
 try {
+  if (process.env.QA_ONLY === 'codex-desktop') {
+    const binary = process.env.QA_CODEX_DESKTOP_BIN
+    assert.ok(
+      binary && path.isAbsolute(binary) && fs.existsSync(binary),
+      'Set QA_CODEX_DESKTOP_BIN to the installed desktop app-server executable',
+    )
+    const model = 'gpt-5-codex'
+    const originalAuth = '{"fixture":"existing-official-login"}\n'
+    const dir = path.join(target, '.codex')
+    fs.mkdirSync(dir, { recursive: true })
+    const auth = path.join(dir, 'auth.json')
+    fs.writeFileSync(auth, originalAuth)
+    await cli('apply', 'codex', '--model=' + model)
+    try {
+      const before = await counts()
+      await desktopTurn(
+        binary,
+        { ...nativeEnv, CODEX_HOME: dir, CFFIXED_USER_HOME: target },
+        project,
+        model,
+      )
+      assert.ok((await counts())['/v1/responses'] > (before['/v1/responses'] || 0))
+      console.log(
+        'PASS desktop app-server read config, listed selected model and completed an actual Responses turn',
+      )
+    } finally {
+      await cli('restore', 'codex')
+      assert.equal(fs.readFileSync(auth, 'utf8'), originalAuth)
+    }
+  }
   for (const [id, model, route, args] of tools) {
     if (process.env.QA_ONLY && process.env.QA_ONLY !== id) continue
     await cli('apply', id, '--model=' + model)

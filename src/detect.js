@@ -109,3 +109,23 @@ export async function detect(ctx, id) {
     return [cli && 'CLI ' + cli, '桌面版 ' + app.version].filter(Boolean).join(' · ')
   return cli
 }
+
+// Use the installed client's own capabilities for exact model IDs. No account or user config is read.
+export async function bundledCodexModels(ctx) {
+  const app = await installedDesktop(ctx, 'codex')
+  const bundled = app?.bundle && path.join(app.bundle, 'Resources', 'codex-cli', 'bin', 'codex')
+  for (const binary of [bundled && fs.existsSync(bundled) && bundled, 'codex'].filter(Boolean)) {
+    const output = await isolatedCommand(
+      ctx,
+      binary,
+      ['debug', 'models', '--bundled'],
+      8 * 1024 * 1024,
+    )
+    if (!output) continue
+    try {
+      const { models } = JSON.parse(output)
+      if (Array.isArray(models)) return models
+    } catch {}
+  }
+  return []
+}
