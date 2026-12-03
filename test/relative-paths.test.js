@@ -24,7 +24,8 @@ test('相对配置目录从项目 A 接入后，在项目 B 恢复仍只操作 A
     GEMINI_CLI_HOME: '.gemini-user',
     XDG_CONFIG_HOME: '.xdg',
   })
-  for (const [id, tool] of Object.entries(tools)) {
+  for (const id of ['claude', 'codex', 'gemini', 'opencode']) {
+    const tool = tools[id]
     process.chdir(a)
     const model = { id: 'local-model', protocol: tool.protocols[0] }
     const specs = tool.files(ctx, { key: 'sample', model, models: [model], version: '1.0.0' })

@@ -1,8 +1,9 @@
 import { claude } from './tools/claude.js'
+import { claudeDesktop } from './tools/claude-desktop.js'
 import { codex } from './tools/codex.js'
 import { gemini } from './tools/gemini.js'
 import { opencode } from './tools/opencode.js'
-export const tools = { claude, codex, gemini, opencode }
+export const tools = { claude, codex, gemini, opencode, 'claude-desktop': claudeDesktop }
 export const toolFor = (id) => {
   if (!Object.hasOwn(tools, id)) throw Error('请选择支持的工具')
   return tools[id]
@@ -36,6 +37,7 @@ export function modelsFor(id, data, token) {
     const name = m.model_name
     if (
       !name ||
+      (tool.acceptsModel && !tool.acceptsModel(name)) ||
       media.test(name) ||
       !groups.length ||
       !m.enable_groups?.some((g) => g === 'all' || groups.includes(g))
@@ -57,8 +59,9 @@ export function modelsFor(id, data, token) {
     if (compatible.length) models.push({ id: name, protocol: compatible[0] })
   }
   const preset =
-    cat.recommended_presets?.[{ claude: 'claude_code', gemini: 'gemini_cli' }[id] || id]
-      ?.default_model
+    cat.recommended_presets?.[
+      { claude: 'claude_code', 'claude-desktop': 'claude_code', gemini: 'gemini_cli' }[id] || id
+    ]?.default_model
   return models.sort(
     (a, b) => Number(b.id === preset) - Number(a.id === preset) || a.id.localeCompare(b.id),
   )

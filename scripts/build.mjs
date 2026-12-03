@@ -18,4 +18,5 @@ const notices = ['jsonc-parser', 'smol-toml', '@decimalturn/toml-patch'].map((na
   const file = fs.readdirSync(dir).find((f) => /^licen[cs]e(?:\.|$)/i.test(f))
   return name + '\n' + fs.readFileSync(dir + '/' + file, 'utf8')
 })
+notices.push('CC Switch v4.0.47\n' + fs.readFileSync('licenses/cc-switch.txt', 'utf8'))
 fs.writeFileSync('dist/THIRD-PARTY-LICENSES.txt', notices.join('\n\n'))

@@ -183,6 +183,7 @@ function draw() {
       card.append(
         title,
         el('small', t.version ? '已安装 · ' + t.version : '未检测到安装'),
+        ...(t.hint ? [el('small', t.hint)] : []),
         ...t.paths.map((p) => el('div', p, 'paths')),
         label,
         actions,

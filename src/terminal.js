@@ -51,10 +51,13 @@ export async function wizard(actions, ctx) {
             ' · ' +
             (t.active ? '已接入' : '未接入') +
             ' · ' +
-            t.paths.join('，'),
+            t.paths.join('，') +
+            (t.hint ? '\n   ' + t.hint : ''),
         ),
       )
-      const selected = (await rl.question('输入工具序号，或输入 分组 / 充值 / 诊断 / 退出：')).trim()
+      const selected = (
+        await rl.question('输入工具序号，或输入 分组 / 充值 / 诊断 / 退出：')
+      ).trim()
       if (selected === '退出' || selected === 'q' || !selected) return
       try {
         if (selected === '充值') {

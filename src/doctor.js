@@ -6,6 +6,7 @@ import { checkPath, readText } from './storage.js'
 import { document, field } from './formats.js'
 import { isDeepStrictEqual } from 'node:util'
 const overrides = {
+  'claude-desktop': [],
   claude: [
     'CLAUDE_CONFIG_DIR',
     'ANTHROPIC_AUTH_TOKEN',
@@ -62,6 +63,7 @@ export function diagnose(ctx, cwd = ctx.preview ? ctx.home : process.cwd()) {
       }
     }
     const candidates = {
+      'claude-desktop': [],
       claude: ['.claude/settings.local.json', '.claude/settings.json'],
       codex: ['.codex/config.toml'],
       gemini: ['.gemini/.env', '.env', '.gemini/settings.json'],
@@ -72,7 +74,7 @@ export function diagnose(ctx, cwd = ctx.preview ? ctx.home : process.cwd()) {
         '.opencode/opencode.json',
       ],
     }
-    for (let dir = cwd; dir !== ctx.home; dir = path.dirname(dir)) {
+    for (let dir = cwd; candidates[id].length && dir !== ctx.home; dir = path.dirname(dir)) {
       if (dir === path.dirname(dir)) break
       const found = candidates[id].filter((f) => fs.existsSync(path.join(dir, f)))
       if (found.length) {

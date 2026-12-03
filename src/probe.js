@@ -4,6 +4,7 @@ import { readText, checkPath } from './storage.js'
 import { toolFor, modelsFor } from './catalog.js'
 import { session, bootstrap } from './session.js'
 import { runtimes } from './tools/opencode.js'
+import { desktopProfileId } from './tools/claude-desktop.js'
 
 export async function testTool(ctx, id) {
   const tool = toolFor(id),
@@ -29,6 +30,19 @@ export async function testTool(ctx, id) {
     key = first.env?.ANTHROPIC_AUTH_TOKEN
     url = first.env?.ANTHROPIC_BASE_URL
     selected = first.model
+  }
+  if (id === 'claude-desktop') {
+    if (
+      first.inferenceProvider !== 'gateway' ||
+      first.inferenceGatewayAuthScheme !== 'bearer' ||
+      second.appliedId !== desktopProfileId ||
+      !Object.hasOwn(second.entries || {}, desktopProfileId) ||
+      configs.slice(2).some((d) => d.deploymentMode !== '3p')
+    )
+      throw Error('Claude 桌面版当前未使用 BuNaNa 配置，请核对后再测试')
+    url = first.inferenceGatewayBaseUrl
+    key = first.inferenceGatewayApiKey
+    selected = first.inferenceModels?.[0]
   }
   if (id === 'codex') {
     const p = first.model_providers?.[first.model_provider]
@@ -60,7 +74,8 @@ export async function testTool(ctx, id) {
     headers = { 'Content-Type': 'application/json' }
   if (protocol === 'anthropic') {
     route = '/v1/messages'
-    headers['x-api-key'] = key
+    if (id === 'claude-desktop') headers.Authorization = 'Bearer ' + key
+    else headers['x-api-key'] = key
     headers['anthropic-version'] = '2023-06-01'
     body = { model, messages: msg, max_tokens: 16 }
     match = (r) =>

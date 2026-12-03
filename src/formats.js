@@ -46,6 +46,17 @@ export function document(format, raw) {
   const data = parse(raw ?? '{}', errors, { allowTrailingComma: true })
   if (errors.length || !data || typeof data !== 'object' || Array.isArray(data))
     throw Error('JSON 配置格式有误，已保留原文件')
+  if (format === 'desktop-profile-index' && Object.hasOwn(data, 'entries')) {
+    // Track profile ownership by ID. Desktop may reorder the array or add other profiles.
+    if (!Array.isArray(data.entries)) throw Error('Claude 桌面版的配置列表格式有误')
+    const entries = Object.create(null)
+    for (const entry of data.entries) {
+      if (typeof entry?.id !== 'string' || !entry.id || Object.hasOwn(entries, entry.id))
+        throw Error('Claude 桌面版配置缺少唯一的档案 ID')
+      entries[entry.id] = entry
+    }
+    data.entries = entries
+  }
   return data
 }
 export function field(doc, keys) {
@@ -200,10 +211,16 @@ export function edit(format, raw, keys, desired) {
         eol,
       },
     }
-    out =
-      'value' in desired
-        ? applyEdits(source, modify(source, keys, desired.value, options))
-        : removeJsonProperty(source, keys, eol)
+    if (format === 'desktop-profile-index' && keys[0] === 'entries' && keys.length === 2) {
+      const entries = document('json', source).entries || []
+      const index = entries.findIndex((entry) => entry.id === keys[1])
+      out = applyEdits(source, modify(source, ['entries', index], desired.value, options))
+    } else {
+      out =
+        'value' in desired
+          ? applyEdits(source, modify(source, keys, desired.value, options))
+          : removeJsonProperty(source, keys, eol)
+    }
   }
   if (!equal(field(document(format, out), keys), desired))
     throw Error('写入校验失败：' + keys.join('.'))
@@ -221,7 +238,7 @@ export function prune(format, raw, original, keys) {
       'value' in field(original, prefix)
     )
       break
-    if (format === 'json') {
+    if (format === 'json' || format === 'desktop-profile-index') {
       const node = findNodeAtLocation(parseTree(raw, [], { allowTrailingComma: true }), prefix)
       if (node && /\/\/|\/\*/.test(raw.slice(node.offset, node.offset + node.length))) break
     }

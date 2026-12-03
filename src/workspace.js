@@ -52,6 +52,7 @@ export function workspace(
         return {
           id,
           name: tool.name,
+          hint: tool.restartHint,
           version: await installed(id),
           paths: tool.paths(ctx),
           managed: book.metadata || null,
