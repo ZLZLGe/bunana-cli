@@ -1,0 +1,65 @@
+"""Drive the packaged SSH wizard in a real pseudo-terminal on macOS/Linux."""
+import json
+import os
+import pathlib
+import pty
+import select
+import subprocess
+import tarfile
+import tempfile
+import time
+import urllib.request
+
+site = "http://127.0.0.1:41325"
+root = pathlib.Path.cwd()
+
+def post(route, body, access=None):
+    headers = {"Content-Type": "application/json"}
+    if access:
+        headers["Authorization"] = "Bearer " + access
+    request = urllib.request.Request(site + route, data=json.dumps(body).encode(), headers=headers)
+    return json.load(urllib.request.urlopen(request))["data"]
+
+with tempfile.TemporaryDirectory(dir=root / ".work") as tmp:
+    folder = pathlib.Path(tmp)
+    (folder / "home").mkdir()
+    with tarfile.open(root / "artifacts/bunana-0.1.0.tgz") as archive:
+        archive.extractall(folder, filter="data")
+    auth = post("/api/user/login", {"username":"preview", "password":os.getenv("PREVIEW_PASSWORD", "BuNaNa-Preview-2026")})
+    code = post("/api/client/auth/code", {}, auth["access_token"])["code"]
+    cmd = ["node", str(folder / "package/dist/bin/bunana.mjs"), "--local-preview="+site]
+    env = {**os.environ, "HOME":str(folder/"home"), "SSH_CONNECTION":"local QA", "TERM":"dumb"}
+    master, slave = pty.openpty()
+    p = subprocess.Popen([*cmd,"--code="+code], stdin=slave,stdout=slave,stderr=slave,env=env)
+    os.close(slave)
+    try:
+        buffer = bytearray()
+        def wait_for(text):
+            needle = text.encode()
+            until = time.monotonic() + 25
+            while needle not in buffer:
+                if time.monotonic() >= until:
+                    raise RuntimeError("Missing terminal text " + text)
+                if select.select([master], [], [], 0.25)[0]:
+                    buffer.extend(os.read(master,16384))
+            del buffer[:buffer.index(needle) + len(needle)]
+        wait_for("4. OpenCode")
+        wait_for("退出：")
+        os.write(master, "诊断\r".encode())
+        wait_for("BuNaNa CLI · 配置诊断")
+        wait_for("4. OpenCode")
+        wait_for("退出：")
+        os.write(master, b"q\r")
+        # Drain the PTY while Node restores terminal settings (TCSADRAIN on macOS).
+        deadline=time.monotonic()+12
+        while p.poll() is None and time.monotonic()<deadline:
+            if select.select([master],[],[],0.1)[0]:
+                try: os.read(master,16384)
+                except OSError: break
+        assert p.wait(timeout=2)==0
+    finally:
+        if p.poll() is None:
+            p.terminate()
+        os.close(master)
+        subprocess.run([*cmd,"logout"],env=env,stdout=subprocess.DEVNULL)
+print("PASS SSH-style pseudo-terminal wizard, diagnostics and exit")

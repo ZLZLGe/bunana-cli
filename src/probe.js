@@ -1,43 +1,101 @@
 import { ledger } from './backups.js'
 import { document } from './formats.js'
-import { readText } from './storage.js'
+import { readText, checkPath } from './storage.js'
 import { toolFor, modelsFor } from './catalog.js'
 import { session, bootstrap } from './session.js'
 import { runtimes } from './tools/opencode.js'
 
-export async function testTool(ctx,id) {
-  const tool=toolFor(id), book=ledger(ctx,id)
-  if(!book.metadata) throw Error('请先接入这款工具')
-  const {model,protocol,tokenId,userId}=book.metadata
-  const auth=session(ctx), boot=await bootstrap(ctx), token=boot.tokens.find(t=>t.id===tokenId)
-  if(auth.api_key?.id!==tokenId || userId!==boot.user.id || !modelsFor(id,boot,token).some(m=>m.id===model && m.protocol===protocol)) throw Error('当前 Key 或分组无法使用已配置模型')
-  const configs=tool.paths(ctx).map(file=>{if(!Object.hasOwn(book.active,file))throw Error('配置目录有变化，请重新检查');return document(book.active[file].format,readText(file))})
-  const [first,second]=configs
-  let url,key,selected
-  if(id==='claude'){key=first.env?.ANTHROPIC_AUTH_TOKEN;url=first.env?.ANTHROPIC_BASE_URL;selected=first.model}
-  if(id==='codex'){const p=first.model_providers?.[first.model_provider];key=p?.experimental_bearer_token;url=p?.base_url;selected=first.model}
-  if(id==='gemini'){key=second.GEMINI_API_KEY;url=second.GOOGLE_GEMINI_BASE_URL;selected=first.model?.name}
-  if(id==='opencode'){
-    const [provider]=runtimes[protocol], p=first.providers?.[provider]?.settings || first.provider?.[provider]?.options
-    key=p?.apiKey;url=p?.baseURL;selected=first.model===provider+'/'+model ? model : null
+export async function testTool(ctx, id) {
+  const tool = toolFor(id),
+    book = ledger(ctx, id)
+  if (!book.metadata) throw Error('请先接入这款工具')
+  const { model, protocol, tokenId, userId } = book.metadata
+  const auth = session(ctx),
+    boot = await bootstrap(ctx),
+    token = boot.tokens.find((t) => t.id === tokenId)
+  if (
+    auth.api_key?.id !== tokenId ||
+    userId !== boot.user.id ||
+    !modelsFor(id, boot, token).some((m) => m.id === model && m.protocol === protocol)
+  )
+    throw Error('当前 Key 或分组无法使用已配置模型')
+  const configs = tool.paths(ctx).map((file) => {
+    if (!Object.hasOwn(book.active, file)) throw Error('配置目录有变化，请重新检查')
+    return document(book.active[file].format, readText(checkPath(ctx, file)))
+  })
+  const [first, second] = configs
+  let url, key, selected
+  if (id === 'claude') {
+    key = first.env?.ANTHROPIC_AUTH_TOKEN
+    url = first.env?.ANTHROPIC_BASE_URL
+    selected = first.model
   }
-  const allowed=ctx.gateway + (id==='opencode'?runtimes[protocol][3]:id==='codex'?'/v1':'')
-  if(url!==allowed || key!==auth.api_key.key || selected!==model) throw Error('配置文件中的地址、模型或凭据已变化，请先运行诊断')
-  const text='Reply with OK.', msg=[{role:'user',content:text}]
-  let route,body,match,headers={'Content-Type':'application/json'}
-  if(protocol==='anthropic'){
-    route='/v1/messages';headers['x-api-key']=key;headers['anthropic-version']='2023-06-01'
-    body={model,messages:msg,max_tokens:16};match=r=>r.type==='message' && Array.isArray(r.content) && r.content.some(c=>c.type==='text' && c.text)
-  }else if(protocol==='gemini'){
-    route='/v1beta/models/'+encodeURIComponent(model)+':generateContent';headers['x-goog-api-key']=key
-    body={contents:[{role:'user',parts:[{text}]}],generationConfig:{maxOutputTokens:16}};match=r=>r.candidates?.[0]?.content?.parts?.some(p=>p.text)
-  }else{
-    headers.Authorization='Bearer '+key
-    if(protocol==='openai-response'){route='/v1/responses';body={model,input:text,max_output_tokens:32};match=r=>r.object==='response' && r.output?.length>0}
-    else {route='/v1/chat/completions';body={model,messages:msg,max_tokens:16};match=r=>Boolean(r.choices?.[0]?.message?.content)}
+  if (id === 'codex') {
+    const p = first.model_providers?.[first.model_provider]
+    key = p?.experimental_bearer_token
+    url = p?.base_url
+    selected = first.model
   }
-  const res=await fetch(ctx.gateway+route,{method:'POST',headers,body:JSON.stringify(body),redirect:'error',signal:AbortSignal.timeout(30000)})
-  const data=await res.json().catch(()=>null)
-  if(!res.ok || !data || !match(data)) throw Error('模型测试未通过（HTTP '+res.status+'），请检查网关渠道和模型')
-  return {message:tool.name+' 已通过网关收到模型回复',model,protocol}
+  if (id === 'gemini') {
+    key = second.GEMINI_API_KEY
+    url = second.GOOGLE_GEMINI_BASE_URL
+    selected = first.model?.name
+  }
+  if (id === 'opencode') {
+    const [provider] = runtimes[protocol],
+      p = first.providers?.[provider]?.settings || first.provider?.[provider]?.options
+    key = p?.apiKey
+    url = p?.baseURL
+    selected = first.model === provider + '/' + model ? model : null
+  }
+  const allowed =
+    ctx.gateway + (id === 'opencode' ? runtimes[protocol][3] : id === 'codex' ? '/v1' : '')
+  if (url !== allowed || key !== auth.api_key.key || selected !== model)
+    throw Error('配置文件中的地址、模型或凭据已变化，请先运行诊断')
+  const text = 'Reply with OK.',
+    msg = [{ role: 'user', content: text }]
+  let route,
+    body,
+    match,
+    headers = { 'Content-Type': 'application/json' }
+  if (protocol === 'anthropic') {
+    route = '/v1/messages'
+    headers['x-api-key'] = key
+    headers['anthropic-version'] = '2023-06-01'
+    body = { model, messages: msg, max_tokens: 16 }
+    match = (r) =>
+      r.type === 'message' &&
+      Array.isArray(r.content) &&
+      r.content.some((c) => c.type === 'text' && c.text)
+  } else if (protocol === 'gemini') {
+    route = '/v1beta/models/' + encodeURIComponent(model) + ':generateContent'
+    headers['x-goog-api-key'] = key
+    body = {
+      contents: [{ role: 'user', parts: [{ text }] }],
+      generationConfig: { maxOutputTokens: 16 },
+    }
+    match = (r) => r.candidates?.[0]?.content?.parts?.some((p) => p.text)
+  } else {
+    headers.Authorization = 'Bearer ' + key
+    if (protocol === 'openai-response') {
+      route = '/v1/responses'
+      body = { model, input: text, max_output_tokens: 32 }
+      match = (r) => r.object === 'response' && r.output?.length > 0
+    } else {
+      route = '/v1/chat/completions'
+      body = { model, messages: msg, max_tokens: 16 }
+      match = (r) => Boolean(r.choices?.[0]?.message?.content)
+    }
+  }
+  const res = await fetch(ctx.gateway + route, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify(body),
+    redirect: 'error',
+    signal: AbortSignal.timeout(30000),
+  })
+  const data = await res.json().catch(() => null)
+  if (!res.ok || !data || !match(data))
+    throw Error('模型测试未通过（HTTP ' + res.status + '），请检查网关渠道和模型')
+  return { message: tool.name + ' 已通过网关收到模型回复', model, protocol }
 }
