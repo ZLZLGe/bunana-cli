@@ -1,4 +1,4 @@
-import { parse, modify, applyEdits, getNodeValue, findNodeAtLocation, parseTree } from 'jsonc-parser'
+import { parse, modify, applyEdits, findNodeAtLocation, parseTree } from 'jsonc-parser'
 import { parse as parseToml, patch } from '@decimalturn/toml-patch'
 import { parse as validateToml } from 'smol-toml'
 import { isDeepStrictEqual as equal } from 'node:util'
@@ -33,6 +33,8 @@ export function field(doc, keys) {
     if (ptr == null || typeof ptr !== 'object' || !Object.hasOwn(ptr,key)) return {}
     ptr = ptr[key]
   }
+  // TOML tables have a null prototype. Store their field values in portable JSON.
+  if (ptr && typeof ptr === 'object') return {value:JSON.parse(JSON.stringify(ptr))}
   return {value:ptr}
 }
 export function edit(format, raw, keys, desired) {
