@@ -6,18 +6,24 @@ import { document, edit, field, prune } from './formats.js'
 import { checkPath, locked, readJSON, readText, writeText, jsonText } from './storage.js'
 
 const ledgerPath = (ctx, tool) => checkPath(ctx, path.join(ctx.state, 'backups', tool + '.json'))
-export function ledger(ctx, tool) {
+export function ledger(ctx, tool, { resolveActive = false, legacyDir } = {}) {
   const book = readJSON(ledgerPath(ctx, tool), { baseline: {}, history: [], active: {} })
+  if (!resolveActive) return book
   // A pre-release ledger may have recorded a relative override. Only migrate it when the
   // current directory contains the exact file that was last written. An empty directory
   // must never be treated as evidence that a credential was already removed.
   const groups = [book.active, book.baseline, ...book.history.map((h) => h.files)]
-  const relative = new Set(groups.flatMap((g) => Object.keys(g)).filter((p) => !path.isAbsolute(p)))
+  // Inactive relative history carries no current path evidence; ordinary status and restore
+  // never need it. Resolve that history only when its owner explicitly selects the snapshot.
+  const relative = Object.keys(book.active).filter((p) => !path.isAbsolute(p))
   for (const old of relative) {
-    const target = checkPath(ctx, path.resolve(old))
+    const explicit = typeof legacyDir === 'string' && path.isAbsolute(legacyDir)
+    const target = checkPath(ctx, path.resolve(explicit ? legacyDir : process.cwd(), old))
     const rendered = book.active[old]?.rendered
-    if (typeof rendered !== 'string' || readText(target) !== rendered)
-      throw Error('旧备份使用相对路径，请回到最初接入的项目目录核对文件：' + old)
+    if (!explicit && (typeof rendered !== 'string' || readText(target) !== rendered))
+      throw Error(
+        '旧备份使用相对路径，请回到最初接入的项目目录，或用 --snapshot-dir 指定原项目目录：' + old,
+      )
     for (const group of groups)
       if (Object.hasOwn(group, old)) {
         if (Object.hasOwn(group, target)) throw Error('备份中存在冲突路径，请核对：' + old)
@@ -105,13 +111,13 @@ export async function configure(
   ctx,
   tool,
   specs,
-  { mode = 'apply', decisions = {}, snapshot, metadata, writer = replace } = {},
+  { mode = 'apply', decisions = {}, snapshot, snapshotDir, metadata, writer = replace } = {},
 ) {
   return locked(ctx, 'configuration', async () => {
     const recovery = await recover(ctx, decisions)
     if (recovery.conflicts.length) return recovery
     const file = ledgerPath(ctx, tool)
-    const book = ledger(ctx, tool)
+    const book = ledger(ctx, tool, { resolveActive: true, legacyDir: snapshotDir })
     const ops = [],
       conflicts = [],
       snapshots = {}
@@ -119,13 +125,21 @@ export async function configure(
       const saved =
         snapshot === 'baseline' ? book.baseline : book.history.find((h) => h.id === snapshot)?.files
       if (!saved || !Object.keys(saved).length) throw Error('快照不存在')
-      for (const [target, after] of Object.entries(saved)) {
+      const restored = new Set()
+      for (const [recorded, after] of Object.entries(saved)) {
+        if (!path.isAbsolute(recorded) && !path.isAbsolute(snapshotDir || ''))
+          throw Error('该旧快照使用相对路径，请用 --snapshot-dir=原项目的绝对路径 指定恢复位置')
+        const target = path.isAbsolute(recorded) ? recorded : path.resolve(snapshotDir, recorded)
         checkPath(ctx, target)
+        // A legacy baseline may also contain a newer absolute baseline for the same location.
+        // The earliest file captured is the original baseline promised to the user.
+        if (restored.has(target)) continue
+        restored.add(target)
         snapshots[target] = capture(target)
         ops.push({ file: target, before: snapshots[target], after })
       }
       // A full-file recovery detaches the restored files. Other paths retain their ownership.
-      for (const target of Object.keys(saved)) delete book.active[target]
+      for (const target of restored) delete book.active[target]
     } else {
       const targets =
         mode === 'restore'

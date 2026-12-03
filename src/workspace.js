@@ -34,7 +34,7 @@ export function workspace(
     const v = await installed(id)
     tool.paths(ctx).forEach((file) => checkPath(ctx, file))
     const specs = tool.files(ctx, { key, model, models, version: v })
-    const active = ledger(ctx, id).active
+    const active = ledger(ctx, id, { resolveActive: true }).active
     if (Object.keys(active).some((file) => !specs.some((spec) => spec.path === file)))
       throw Error('工具配置目录已切换，请先恢复原目录再接入')
     return configure(ctx, id, specs, {
@@ -117,10 +117,15 @@ export function workspace(
     overview,
     apply: (...args) => locked(ctx, 'actions', () => apply(...args)),
     switchGroup: (...args) => locked(ctx, 'actions', () => switchGroup(...args)),
-    restore: (id, decisions = {}, snapshot) => {
+    restore: (id, decisions = {}, snapshot, snapshotDir) => {
       toolFor(id)
       return locked(ctx, 'actions', () =>
-        configure(ctx, id, [], { mode: snapshot ? 'snapshot' : 'restore', decisions, snapshot }),
+        configure(ctx, id, [], {
+          mode: snapshot ? 'snapshot' : 'restore',
+          decisions,
+          snapshot,
+          snapshotDir,
+        }),
       )
     },
     async checkin() {

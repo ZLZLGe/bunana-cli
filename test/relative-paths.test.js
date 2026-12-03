@@ -5,7 +5,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { context } from '../src/storage.js'
 import { tools } from '../src/catalog.js'
-import { configure } from '../src/backups.js'
+import { configure, ledger } from '../src/backups.js'
 
 test('相对配置目录从项目 A 接入后，在项目 B 恢复仍只操作 A 的文件', async (t) => {
   const initial = process.cwd()
@@ -40,4 +40,27 @@ test('相对配置目录从项目 A 接入后，在项目 B 恢复仍只操作 A
     for (const { path: f } of specs) assert.equal(fs.existsSync(f), false)
     for (const f of otherFiles) assert.equal(fs.readFileSync(f, 'utf8'), 'unrelated')
   }
+})
+
+test('已恢复的旧相对路径快照保持可读，只有主动整份恢复时才指定原目录', async (t) => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'bunana-archive-'))
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }))
+  const ctx = context(undefined, home, {})
+  const dir = path.join(ctx.state, 'backups')
+  fs.mkdirSync(dir, { recursive: true })
+  const raw = 'model = "before"\n'
+  const baseline = { '.profile/config.toml': { raw, mode: 0o600 } }
+  fs.writeFileSync(
+    path.join(dir, 'codex.json'),
+    JSON.stringify({ active: {}, baseline, history: [{ id: 'old', files: baseline }] }),
+  )
+  assert.equal(ledger(ctx, 'codex').history.length, 1)
+  assert.equal((await configure(ctx, 'codex', [], { mode: 'restore' })).applied, false)
+  await assert.rejects(
+    configure(ctx, 'codex', [], { mode: 'snapshot', snapshot: 'old' }),
+    /snapshot-dir/,
+  )
+  const original = path.join(home, 'original')
+  await configure(ctx, 'codex', [], { mode: 'snapshot', snapshot: 'old', snapshotDir: original })
+  assert.equal(fs.readFileSync(path.join(original, '.profile/config.toml'), 'utf8'), raw)
 })

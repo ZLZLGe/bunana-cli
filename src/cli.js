@@ -55,7 +55,7 @@ async function main() {
     for (const name of ids) {
       const r =
         cmd === 'restore'
-          ? await ws.restore(name, restoreChoice, flag('snapshot'))
+          ? await ws.restore(name, restoreChoice, flag('snapshot'), flag('snapshot-dir'))
           : await ws.apply(name, flag('model'), restoreChoice)
       if (r.conflicts.length)
         throw Error(
