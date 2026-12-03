@@ -2,6 +2,7 @@
 import { context, locked } from './storage.js'
 import { logout, pair, refresh } from './session.js'
 import { workspace } from './workspace.js'
+import { diagnose } from './doctor.js'
 import { testTool } from './probe.js'
 import { serve } from './server.js'
 import { headless, openURL, wizard } from './terminal.js'
@@ -10,7 +11,7 @@ import { tools } from './catalog.js'
 const args=process.argv.slice(2)
 const flag=name=>args.find(a=>a.startsWith('--'+name+'='))?.slice(name.length+3)
 const words=args.filter(a=>!a.startsWith('-'))
-const help='bunana [--code=授权码] [--web | --terminal]\nstatus · refresh · apply 工具 [--model=模型] · test 工具 · restore 工具 [--keep|--replace] · switch 分组 --confirm-key=编号 · checkin · logout [--restore]'
+const help='bunana [--code=授权码] [--web | --terminal]\nstatus · refresh · apply 工具 [--model=模型] · test 工具 · restore 工具 [--keep|--replace] · switch 分组 --confirm-key=编号 · doctor · checkin · logout [--restore]'
 async function main(){
   if(args.includes('--help') || words[0]==='help')return console.log(help)
   if(args.includes('--version'))return console.log('0.1.0')
@@ -23,6 +24,7 @@ async function main(){
     restore:({id,decisions})=>ws.restore(id,decisions),
     switch:({group,keyId})=>ws.switchGroup(group,keyId),
     test:({id})=>testTool(ctx,id),
+    diagnose:()=>diagnose(ctx),
     checkin:ws.checkin
   }
   const [cmd,id]=words
@@ -32,6 +34,7 @@ async function main(){
     }
     await locked(ctx,'actions',()=>logout(ctx));return console.log('已退出 BuNaNa 账号')
   }
+  if(cmd==='doctor') return console.log(diagnose(ctx).report)
   if(cmd==='refresh'){await refresh(ctx);return console.log('登录已刷新')}
   if(cmd==='restore' || cmd==='apply'){
     const ids=id==='all'&&cmd==='restore'?Object.keys(tools):[id]
