@@ -135,6 +135,7 @@ try {
     ['Codex', 'gpt-5-codex'],
     ['Gemini CLI', 'gemini-2.5-flash'],
     ['OpenCode', 'preview-chat'],
+    ['Claude 桌面版', 'claude-sonnet-4-5'],
   ]
   const initialCounts = await (await fetch('http://127.0.0.1:41327/counts')).json()
   for (const [name, model] of choices) {
@@ -159,6 +160,7 @@ try {
     console.log('PASS configure, repeat, actual gateway test:', name)
   }
   const finalCounts = await (await fetch('http://127.0.0.1:41327/counts')).json()
+  assert.ok(finalCounts['/v1/messages'] >= (initialCounts['/v1/messages'] || 0) + 2)
   for (const route of [
     '/v1/messages',
     '/v1/responses',

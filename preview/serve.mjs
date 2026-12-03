@@ -5,7 +5,8 @@ import { createHash } from 'node:crypto'
 const port = Number(process.env.PREVIEW_PORT || 41325),
   backendPort = Number(process.env.PREVIEW_GATEWAY_PORT || 41326)
 const origin = 'http://127.0.0.1:' + port
-const manifest = JSON.parse(fs.readFileSync('.work/site-build/archive.json', 'utf8'))
+const buildDirectory = path.resolve(process.env.PREVIEW_BUILD_DIR || '.work/site-build')
+const manifest = JSON.parse(fs.readFileSync(path.join(buildDirectory, 'archive.json'), 'utf8'))
 const name = path.basename(manifest.packagePath),
   archiveFile = path.join('artifacts', name)
 const recent = new Map()
@@ -22,7 +23,7 @@ function currentArchive() {
   }
   return active
 }
-const site = path.resolve('.work/site-build/web/dist')
+const site = path.join(buildDirectory, 'web/dist')
 const mime = {
   '.html': 'text/html; charset=utf-8',
   '.js': 'text/javascript',

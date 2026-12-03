@@ -3,6 +3,7 @@ import json
 import os
 import pathlib
 import pty
+import re
 import select
 import subprocess
 import tarfile
@@ -10,7 +11,9 @@ import tempfile
 import time
 import urllib.request
 
-site = "http://127.0.0.1:41325"
+site = os.getenv("PREVIEW_URL", "http://127.0.0.1:41325")
+if not re.fullmatch(r"http://127\.0\.0\.1:\d+", site):
+    raise ValueError("Local preview only")
 root = pathlib.Path.cwd()
 
 def post(route, body, access=None):
@@ -49,7 +52,7 @@ with tempfile.TemporaryDirectory(dir=root / ".work") as tmp:
             return chunk
         wait_for("4. OpenCode")
         menu = wait_for("退出：").decode()
-        assert "签到" not in menu and "充值" in menu and "分组" in menu
+        assert "5. Claude 桌面版" in menu and "签到" not in menu and "充值" in menu and "分组" in menu
         os.write(master, "充值\r".encode())
         wait_for(site + "/wallet")
         wait_for("退出：")

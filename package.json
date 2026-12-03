@@ -1,6 +1,6 @@
 {
   "name": "bunana",
-  "version": "0.1.2",
+  "version": "0.2.0",
   "homepage": "https://bananacode.online/docs/gateway",
   "publishConfig": {
     "access": "public",

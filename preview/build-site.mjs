@@ -4,15 +4,15 @@ import path from 'node:path'
 import { createHash } from 'node:crypto'
 import { execFileSync } from 'node:child_process'
 const root = process.cwd(),
-  gateway = path.resolve(process.argv[2] || '../bananacode-gateway-cli-setup')
-const rev = execFileSync('git', ['-C', gateway, 'rev-parse', 'aff2b2516^{commit}'], {
+  gateway = path.resolve(process.argv[2] || '../bananacode-gateway-cli-release')
+const rev = execFileSync('git', ['-C', gateway, 'rev-parse', 'HEAD^{commit}'], {
   encoding: 'utf8',
 }).trim()
 const pkg = JSON.parse(fs.readFileSync('package.json', 'utf8'))
 const name = pkg.name + '-' + pkg.version + '.tgz'
 const bytes = fs.readFileSync(path.join('artifacts', name))
 const digest = createHash('sha256').update(bytes).digest('hex')
-const work = path.resolve('.work/site-build'),
+const work = path.resolve(process.env.PREVIEW_BUILD_DIR || '.work/site-build'),
   site = path.join(work, 'web')
 fs.mkdirSync(work, { recursive: true })
 const archive = execFileSync(
@@ -44,7 +44,7 @@ const replace = [
   "  if (!/^[\\p{L}\\p{N}_•-]+$/u.test(code)) return ''",
   "  const archive = document.querySelector('meta[name=bu-preview-package]')?.getAttribute('content')",
   "  if (!archive || !/^\\/__bunana\\/[a-f0-9]{16}\\/bunana-[0-9.]+\\.tgz$/.test(archive)) return ''",
-  '  return \x60npx --yes --package=\x24{origin}\x24{archive} -- bunana --local-preview=\x24{origin} --code=\x24{code}\x60',
+  '  return \x60npx --yes --package=\x24{origin}\x24{archive} -- bunana --local-preview=\x24{origin} --code=\x24{masked ? maskCliSetupCode(code) : code}\x60',
 ].join('\n')
 fs.writeFileSync(lib, src.slice(0, start) + replace + src.slice(end))
 execFileSync('bun', ['run', 'build'], {

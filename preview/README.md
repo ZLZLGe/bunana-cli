@@ -4,7 +4,7 @@
 
 需要 Node.js 18.18 或更高版本和 npm。预览网页使用已审核网关的本地实例。测试账号为 `preview`，密码由本地预览提供。复制的命令固定从当前回环地址下载对应版本的安装包。预览配置在用户家目录的 `.bunana-preview/<网页端口>/` 中。首次访问控制台请使用终端给出的完整链接，有效期一分钟。终端输入 `o` 并回车可重新打开。关闭服务后工具配置会继续生效。
 
-已安装本地包时可运行下列命令，将 `端口` 替换为预览网页的端口。普通网关的命令省略 `--local-preview`。工具名称为 `claude`、`codex`、`gemini`、`opencode`。
+已安装本地包时可运行下列命令，将 `端口` 替换为预览网页的端口。普通网关的命令省略 `--local-preview`。工具名称为 `claude`、`claude-desktop`、`codex`、`gemini`、`opencode`。预览命令写到隔离目录。正常启动的个人桌面应用会继续读取个人配置。
 
 ```sh
 bunana --local-preview=http://127.0.0.1:端口 status
@@ -24,7 +24,7 @@ bunana --local-preview=http://127.0.0.1:端口 logout --restore
 npm ci
 npm test
 npm run bundle:local
-npm run preview:build -- ../bananacode-gateway-cli-setup
+npm run preview:build -- ../bananacode-gateway-cli-release
 npm run preview:serve
 ```
 
