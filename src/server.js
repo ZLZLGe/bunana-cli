@@ -109,7 +109,7 @@ export async function serve(actions) {
         return
       }
       if (
-        !['apply', 'restore', 'switch', 'test', 'checkin', 'diagnose', 'logout'].includes(verb) ||
+        !['apply', 'restore', 'switch', 'test', 'diagnose', 'logout'].includes(verb) ||
         !Object.hasOwn(actions, verb)
       )
         return reject(404)

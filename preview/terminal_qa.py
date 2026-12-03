@@ -43,8 +43,15 @@ with tempfile.TemporaryDirectory(dir=root / ".work") as tmp:
                     raise RuntimeError("Missing terminal text " + text)
                 if select.select([master], [], [], 0.25)[0]:
                     buffer.extend(os.read(master,16384))
-            del buffer[:buffer.index(needle) + len(needle)]
+            end = buffer.index(needle) + len(needle)
+            chunk = bytes(buffer[:end])
+            del buffer[:end]
+            return chunk
         wait_for("4. OpenCode")
+        menu = wait_for("退出：").decode()
+        assert "签到" not in menu and "充值" in menu and "分组" in menu
+        os.write(master, "充值\r".encode())
+        wait_for(site + "/wallet")
         wait_for("退出：")
         os.write(master, "诊断\r".encode())
         wait_for("BuNaNa CLI · 配置诊断")
@@ -63,4 +70,4 @@ with tempfile.TemporaryDirectory(dir=root / ".work") as tmp:
             p.terminate()
         os.close(master)
         subprocess.run([*cmd,"logout"],env=env,stdout=subprocess.DEVNULL)
-print("PASS SSH-style pseudo-terminal wizard, diagnostics and exit")
+print("PASS SSH-style pseudo-terminal menu, wallet, diagnostics and exit")

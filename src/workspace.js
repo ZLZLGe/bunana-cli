@@ -67,12 +67,6 @@ export function workspace(
       usable: usable(token),
       tools: cards,
       groups: data.catalog.group_order || Object.keys(data.catalog.usable_group || {}),
-      checkin: {
-        enabled: data.checkin.enabled,
-        done: data.checkin.checked_in_today,
-        challenge: data.checkin.turnstile_required,
-        url: ctx.gateway + '/profile',
-      },
       topup: ctx.gateway + '/wallet',
       gateway: ctx.gateway,
       preview: ctx.preview,
@@ -127,14 +121,6 @@ export function workspace(
           snapshotDir,
         }),
       )
-    },
-    async checkin() {
-      const data = await getBootstrap(ctx)
-      if (!data.checkin.enabled) throw Error('站内签到暂未开放')
-      if (data.checkin.checked_in_today) return { message: '今天已经签到' }
-      if (data.checkin.turnstile_required) return { url: ctx.gateway + '/profile' }
-      await call(ctx, '/api/user/checkin', { method: 'POST' })
-      return { message: '签到成功' }
     },
   }
 }

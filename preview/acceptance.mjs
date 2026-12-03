@@ -117,6 +117,12 @@ try {
   const local = new URL(launch).origin
   const state = await ui.evaluate(() => fetch('/api/state').then((r) => r.json()))
   assert.ok(state.usable)
+  assert.equal(Object.hasOwn(state, 'checkin'), false)
+  assert.doesNotMatch(await ui.locator('body').innerText(), /签到/)
+  assert.equal(
+    await ui.getByRole('link', { name: '充值', exact: true }).getAttribute('href'),
+    origin + '/wallet',
+  )
   assert.ok(!JSON.stringify(state).includes('sk-'))
   assert.ok(!JSON.stringify(state).includes('refresh_token'))
   const raw = await fetch(local + '/api/state')
@@ -162,8 +168,16 @@ try {
     assert.ok(finalCounts[route] > (initialCounts[route] || 0), 'upstream count ' + route)
   await ui.screenshot({ path: path.join(dir, 'desktop.png'), fullPage: true })
   await ui.setViewportSize({ width: 390, height: 844 })
+  await ui.evaluate(() => window.scrollTo(0, 0))
+  assert.doesNotMatch(await ui.locator('body').innerText(), /签到/)
   await ui.screenshot({ path: path.join(dir, 'mobile.png') })
   assert.ok(await ui.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+  const [wallet] = await Promise.all([
+    context.waitForEvent('page'),
+    ui.getByRole('link', { name: '充值', exact: true }).click(),
+  ])
+  await wallet.waitForURL(origin + '/wallet')
+  await wallet.close()
   await ui.getByRole('button', { name: '运行诊断' }).click()
   await ui.locator('#report:visible').waitFor()
   assert.doesNotMatch(
@@ -209,6 +223,12 @@ try {
     )
   assert.match(cli(['refresh']), /已刷新/)
   assert.match(cli(['status']), /preview/)
+  const help = cli(['--help']).trim()
+  assert.doesNotMatch(help, /checkin|签到/i)
+  assert.throws(
+    () => cli(['checkin']),
+    (e) => e.status === 1 && e.stderr.trim() === help,
+  )
   assert.throws(
     () => cli(['status', argv[6]]),
     (e) => e.stderr.includes('已使用'),

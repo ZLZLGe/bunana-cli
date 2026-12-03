@@ -129,17 +129,6 @@ function draw() {
     note(['分组已切换', ...result.results.map((r) => r.name + ' · ' + r.message)].join('\n'))
   })
   change.disabled = !state.usable
-  const signin = button(state.checkin.done ? '今日已签到' : '签到', async () => {
-    if (state.checkin.challenge) {
-      window.open(state.checkin.url, '_blank', 'noopener')
-      return
-    }
-    const r = await api('checkin')
-    if (r.url) window.open(r.url, '_blank', 'noopener')
-    await reload()
-    note(r.message || '请到站内完成签到')
-  })
-  signin.disabled = state.checkin.done || !state.checkin.enabled
   const topup = el('a', '充值', 'button')
   topup.href = state.topup
   topup.target = '_blank'
@@ -154,8 +143,6 @@ function draw() {
     metric('绑定 Key', key ? key.name + ' ' + key.mask : '暂无可用 Key'),
     group,
     change,
-    el('span', '', 'spacer'),
-    signin,
     topup,
   )
   $('cards').replaceChildren(

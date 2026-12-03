@@ -117,8 +117,8 @@ small,
 small {
   display: block;
 }
-.spacer {
-  flex: 1;
+#account > a {
+  margin-inline-start: auto;
 }
 #notice {
   min-height: 26px;
@@ -254,7 +254,7 @@ button[hidden] {
   #account {
     gap: 10px 16px;
   }
-  .spacer {
-    display: none;
+  #account > a {
+    margin-inline-start: 0;
   }
 }

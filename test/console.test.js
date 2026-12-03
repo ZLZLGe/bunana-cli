@@ -10,6 +10,7 @@ test('本机启动链接只用一次，刷新保留会话，保护站内操作�
       applied++
       return { applied: true }
     },
+    checkin: () => assert.fail('本地控制台不应执行签到'),
   })
   t.after(() => s.close())
   assert.equal(s.server.address().address, '127.0.0.1')
@@ -54,6 +55,10 @@ test('本机启动链接只用一次，刷新保留会话，保护站内操作�
     200,
   )
   assert.equal(applied, 1)
+  assert.equal(
+    (await fetch(s.origin + '/api/checkin', { method: 'POST', headers, body: '{}' })).status,
+    404,
+  )
   assert.equal(
     (await fetch(s.origin + '/api/close', { method: 'POST', headers, body: '{}' })).status,
     200,

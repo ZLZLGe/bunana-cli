@@ -13,7 +13,7 @@ const args = process.argv.slice(2)
 const flag = (name) => args.find((a) => a.startsWith('--' + name + '='))?.slice(name.length + 3)
 const words = args.filter((a) => !a.startsWith('-'))
 const help =
-  'bunana [--code=授权码] [--web | --terminal]\nstatus · refresh · apply 工具 [--model=模型] · test 工具 · restore 工具 [--keep|--replace] · switch 分组 --confirm-key=编号 · doctor · checkin · logout [--restore]'
+  'bunana [--code=授权码] [--web | --terminal]\nstatus · refresh · apply 工具 [--model=模型] · test 工具 · restore 工具 [--keep|--replace] · switch 分组 --confirm-key=编号 · doctor · logout [--restore]'
 async function main() {
   if (args.includes('--help') || words[0] === 'help') return console.log(help)
   if (args.includes('--version')) return console.log(version)
@@ -32,7 +32,6 @@ async function main() {
     switch: ({ group, keyId }) => ws.switchGroup(group, keyId),
     test: ({ id }) => testTool(ctx, id),
     diagnose: () => diagnose(ctx),
-    checkin: ws.checkin,
   }
   const [cmd, id] = words
   if (cmd === 'logout') {
@@ -75,14 +74,7 @@ async function main() {
     return
   }
   if (cmd === 'test') return console.log((await testTool(ctx, id)).message)
-  if (cmd === 'checkin') {
-    const r = await ws.checkin()
-    if (r.url) {
-      console.log(r.url)
-      if (!headless()) await openURL(r.url)
-    } else console.log(r.message)
-    return
-  }
+  if (cmd && cmd !== 'status') throw Error(help)
   const state = await ws.overview()
   if (cmd === 'status') {
     const k = state.user.key
@@ -98,7 +90,6 @@ async function main() {
       console.log(t.name, t.active ? '已接入' : '未接入', t.version || '未检测到安装')
     return
   }
-  if (cmd) throw Error(help)
   if (args.includes('--terminal') || (!args.includes('--web') && headless())) {
     if (!process.stdin.isTTY)
       return console.log(

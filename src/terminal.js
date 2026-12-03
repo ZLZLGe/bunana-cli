@@ -54,9 +54,7 @@ export async function wizard(actions, ctx) {
             t.paths.join('，'),
         ),
       )
-      const selected = (
-        await rl.question('输入工具序号，或输入 分组 / 签到 / 充值 / 诊断 / 退出：')
-      ).trim()
+      const selected = (await rl.question('输入工具序号，或输入 分组 / 充值 / 诊断 / 退出：')).trim()
       if (selected === '退出' || selected === 'q' || !selected) return
       try {
         if (selected === '充值') {
@@ -65,11 +63,6 @@ export async function wizard(actions, ctx) {
         }
         if (selected === '诊断') {
           console.log((await actions.diagnose({})).report)
-          continue
-        }
-        if (selected === '签到') {
-          const r = await actions.checkin({})
-          console.log(r.url || r.message)
           continue
         }
         if (selected === '分组') {
