@@ -57,11 +57,11 @@ export async function serve(actions) {
       ?.slice(cookieName.length + 1)
     const authenticated = same(cookie, sid)
     if (req.method === 'GET' && url.pathname === '/' && url.searchParams.has('token')) {
-      if (!authenticated) {
-        if (Date.now() >= expires || !same(url.searchParams.get('token'), nonce)) return reject(403)
-        nonce = null
+      const validLink = Date.now() < expires && same(url.searchParams.get('token'), nonce)
+      if (!authenticated && !validLink) return reject(403)
+      if (validLink) nonce = null
+      if (!authenticated)
         res.setHeader('Set-Cookie', cookieName + '=' + sid + '; HttpOnly; SameSite=Strict; Path=/')
-      }
       lastPing = Date.now()
       res.writeHead(302, { Location: '/' })
       return res.end()

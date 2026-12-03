@@ -21,6 +21,9 @@ test('本机启动链接只用一次，刷新保留会话，保护站内操作�
   assert.match(set, /SameSite=Strict/)
   const cookie = set.split(';')[0]
   assert.equal((await fetch(url, { redirect: 'manual' })).status, 403)
+  const reopened = s.launch()
+  assert.equal((await fetch(reopened, { headers: { cookie }, redirect: 'manual' })).status, 302)
+  assert.equal((await fetch(reopened, { redirect: 'manual' })).status, 403)
   assert.equal((await fetch(s.origin + '/api/state')).status, 401)
   assert.equal((await fetch(s.origin + '/', { headers: { cookie } })).status, 200)
   const state = await (await fetch(s.origin + '/api/state', { headers: { cookie } })).json()
