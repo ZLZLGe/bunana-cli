@@ -16,7 +16,10 @@ export const opencode = {
   protocols: Object.keys(runtimes),
   paths(ctx, paths = path) {
     if (ctx.env.OPENCODE_CONFIG) return [paths.resolve(ctx.env.OPENCODE_CONFIG)]
-    const dir = paths.join(ctx.env.XDG_CONFIG_HOME || paths.join(ctx.home, '.config'), 'opencode')
+    const dir = paths.resolve(
+      ctx.env.XDG_CONFIG_HOME || paths.join(ctx.home, '.config'),
+      'opencode',
+    )
     const jsonc = paths.join(dir, 'opencode.jsonc'),
       json = paths.join(dir, 'opencode.json')
     return [fs.existsSync(jsonc) || !fs.existsSync(json) ? jsonc : json]

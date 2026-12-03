@@ -6,8 +6,27 @@ import { document, edit, field, prune } from './formats.js'
 import { checkPath, locked, readJSON, readText, writeText, jsonText } from './storage.js'
 
 const ledgerPath = (ctx, tool) => checkPath(ctx, path.join(ctx.state, 'backups', tool + '.json'))
-export const ledger = (ctx, tool) =>
-  readJSON(ledgerPath(ctx, tool), { baseline: {}, history: [], active: {} })
+export function ledger(ctx, tool) {
+  const book = readJSON(ledgerPath(ctx, tool), { baseline: {}, history: [], active: {} })
+  // A pre-release ledger may have recorded a relative override. Only migrate it when the
+  // current directory contains the exact file that was last written. An empty directory
+  // must never be treated as evidence that a credential was already removed.
+  const groups = [book.active, book.baseline, ...book.history.map((h) => h.files)]
+  const relative = new Set(groups.flatMap((g) => Object.keys(g)).filter((p) => !path.isAbsolute(p)))
+  for (const old of relative) {
+    const target = checkPath(ctx, path.resolve(old))
+    const rendered = book.active[old]?.rendered
+    if (typeof rendered !== 'string' || readText(target) !== rendered)
+      throw Error('旧备份使用相对路径，请回到最初接入的项目目录核对文件：' + old)
+    for (const group of groups)
+      if (Object.hasOwn(group, old)) {
+        if (Object.hasOwn(group, target)) throw Error('备份中存在冲突路径，请核对：' + old)
+        group[target] = group[old]
+        delete group[old]
+      }
+  }
+  return book
+}
 const journalPath = (ctx) => path.join(ctx.state, 'pending.json')
 function capture(file) {
   const raw = readText(file)
@@ -76,7 +95,7 @@ export async function configure(
           ? Object.entries(book.active).map(([path, a]) => ({ path, format: a.format, fields: [] }))
           : specs
       for (const spec of targets) {
-        const target = checkPath(ctx, spec.path)
+        const target = checkPath(ctx, path.resolve(spec.path))
         const before = capture(target)
         const active = book.active[target] ?? { format: spec.format, original: before, owned: {} }
         const doc = document(spec.format, before.raw)

@@ -6,7 +6,7 @@ export const codex = {
   bin: 'codex',
   protocols: ['openai-response'],
   paths(ctx, paths = path) {
-    return [paths.join(ctx.env.CODEX_HOME || paths.join(ctx.home, '.codex'), 'config.toml')]
+    return [paths.resolve(ctx.env.CODEX_HOME || paths.join(ctx.home, '.codex'), 'config.toml')]
   },
   files(ctx, { key, model }) {
     const provider = {

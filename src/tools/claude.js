@@ -8,8 +8,8 @@ export const claude = {
   paths(ctx, paths = path) {
     const dir = ctx.env.CLAUDE_CONFIG_DIR
     return [
-      paths.join(dir || paths.join(ctx.home, '.claude'), 'settings.json'),
-      paths.join(dir || ctx.home, '.claude.json'),
+      paths.resolve(dir || paths.join(ctx.home, '.claude'), 'settings.json'),
+      paths.resolve(dir || ctx.home, '.claude.json'),
     ]
   },
   files(ctx, { key, model, models }) {

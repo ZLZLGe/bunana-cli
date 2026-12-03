@@ -5,7 +5,7 @@ export const gemini = {
   bin: 'gemini',
   protocols: ['gemini'],
   paths(ctx, paths = path) {
-    const dir = paths.join(ctx.env.GEMINI_CLI_HOME || ctx.home, '.gemini')
+    const dir = paths.resolve(ctx.env.GEMINI_CLI_HOME || ctx.home, '.gemini')
     return [paths.join(dir, 'settings.json'), paths.join(dir, '.env')]
   },
   files(ctx, { key, model }) {
