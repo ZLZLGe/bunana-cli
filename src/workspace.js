@@ -120,13 +120,14 @@ export function workspace(
     apply: (...args) => locked(ctx, 'actions', () => apply(...args)),
     switchGroup: (...args) => locked(ctx, 'actions', () => switchGroup(...args)),
     restore: (id, decisions = {}, snapshot, snapshotDir) => {
-      toolFor(id)
+      const tool = toolFor(id)
       return locked(ctx, 'actions', () =>
         configure(ctx, id, [], {
           mode: snapshot ? 'snapshot' : 'restore',
           decisions,
           snapshot,
           snapshotDir,
+          retainedOnRestore: tool.retainedOnRestore,
         }),
       )
     },

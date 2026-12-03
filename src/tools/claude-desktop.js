@@ -1,6 +1,8 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { setting } from '../backups.js'
+import { document } from '../formats.js'
+import { checkPath, readText } from '../storage.js'
 
 // The direct gateway profile layout follows CC Switch v4.0.47 (MIT, see licenses/cc-switch.txt).
 // This ID belongs to BuNaNa. Other profiles, including CC Switch's, stay in the library.
@@ -27,6 +29,31 @@ export const claudeDesktop = {
   acceptsModel: (name) =>
     /^(?:anthropic\/)?claude-(?:sonnet|opus|haiku)-[a-z0-9][a-z0-9._-]*$/i.test(name),
   restartHint: '接入或恢复后，请完全退出并重新打开 Claude 桌面版。',
+  retainedOnRestore(ctx, book, decisions) {
+    const retained = new Set()
+    const index = Object.keys(book.active).find(
+      (file) => book.active[file].format === 'desktop-profile-index',
+    )
+    if (!index || (decisions?.[JSON.stringify([index, 'appliedId'])] || decisions?.all) !== 'keep')
+      return retained
+    const meta = document('desktop-profile-index', readText(checkPath(ctx, index)))
+    if (
+      !meta.appliedId ||
+      meta.appliedId === desktopProfileId ||
+      !Object.hasOwn(meta.entries || {}, meta.appliedId)
+    )
+      return retained
+    // An explicitly retained third-party profile needs both startup files to stay in 3p mode.
+    // Use the ledger's original paths, including when the configuration directory has since moved.
+    for (const [file, record] of Object.entries(book.active)) {
+      if (
+        record.owned[JSON.stringify(['deploymentMode'])] &&
+        document(record.format, readText(checkPath(ctx, file))).deploymentMode === '3p'
+      )
+        retained.add(JSON.stringify([file, 'deploymentMode']))
+    }
+    return retained
+  },
   paths(ctx, paths = path, platform = process.platform) {
     let normal, thirdParty
     if (platform === 'win32') {

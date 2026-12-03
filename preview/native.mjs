@@ -39,12 +39,27 @@ const env = {
 const opts = { env, cwd: project, timeout: 35000, maxBuffer: 2 * 1024 * 1024 }
 const archive = path.resolve(process.env.QA_ARCHIVE || `artifacts/bunana-${version}.tgz`)
 await run('tar', ['-xzf', archive, '-C', dir])
-const cli = (...args) =>
-  run(
-    process.execPath,
-    [path.join(dir, 'package/dist/bin/bunana.mjs'), '--local-preview=' + origin, ...args],
-    opts,
-  )
+async function cli(...args) {
+  try {
+    return await run(
+      process.execPath,
+      [path.join(dir, 'package/dist/bin/bunana.mjs'), '--local-preview=' + origin, ...args],
+      opts,
+    )
+  } catch (err) {
+    // execFile's default error includes the full command, including the single-use pairing code.
+    const detail = String(err.stderr || '')
+      .replace(/(?:bc_|sk-)[\w-]+|Bearer\s+\S+/gi, '[redacted]')
+      .trim()
+      .slice(-450)
+    throw Error(
+      'Packaged CLI failed (' +
+        (err.code || err.signal || 'unknown') +
+        ')' +
+        (detail ? ': ' + detail : ''),
+    )
+  }
+}
 async function post(route, body, token) {
   const res = await fetch(origin + route, {
     method: 'POST',

@@ -7,6 +7,7 @@ import { claudeDesktop, desktopProfileId } from '../src/tools/claude-desktop.js'
 import { modelsFor } from '../src/catalog.js'
 import { configure } from '../src/backups.js'
 import { context } from '../src/storage.js'
+import { workspace } from '../src/workspace.js'
 
 test('Claude 桌面版只接受当前 Key 允许的原生角色模型', () => {
   const names = [
@@ -78,22 +79,36 @@ test('独立配置桌面版，恢复时保留新添加和重新排序的其他�
   meta.entries = [meta.entries[1], { id: 'new', name: 'Next' }, previous]
   meta.appliedId = 'new'
   fs.writeFileSync(index, JSON.stringify(meta))
-  const conflict = await configure(ctx, 'claude-desktop', [], { mode: 'restore' })
+  const ws = workspace(ctx)
+  const conflict = await ws.restore('claude-desktop')
   assert.deepEqual(
     conflict.conflicts.map((f) => f.field),
     ['appliedId'],
   )
   assert.ok(fs.existsSync(profile))
-  await configure(ctx, 'claude-desktop', [], { mode: 'restore', decisions: { all: 'keep' } })
+  assert.ok((await ws.restore('claude-desktop', { [conflict.conflicts[0].id]: 'keep' })).applied)
   assert.deepEqual(read(index), {
     entries: [meta.entries[1], previous],
     appliedId: 'new',
     flags: ['custom'],
   })
   assert.equal(fs.existsSync(profile), false)
-  assert.equal(fs.existsSync(third), false)
-  assert.equal(fs.readFileSync(normal, 'utf8'), original)
+  for (const f of [third, normal]) assert.equal(read(f).deploymentMode, '3p')
+  assert.deepEqual(read(normal).mcpServers, { mine: {} })
   assert.equal(fs.readFileSync(local, 'utf8'), 'my CLI settings')
+
+  // Selecting the old value explicitly restores official mode and preserves the new registered entry.
+  fs.writeFileSync(normal, original)
+  fs.rmSync(third)
+  await configure(ctx, 'claude-desktop', specs)
+  const updated = read(index)
+  updated.appliedId = previous.id
+  fs.writeFileSync(index, JSON.stringify(updated))
+  assert.equal((await ws.restore('claude-desktop')).conflicts.length, 1)
+  assert.ok((await ws.restore('claude-desktop', { all: 'replace' })).applied)
+  assert.equal(read(index).appliedId, 'new')
+  assert.equal(fs.readFileSync(normal, 'utf8'), original)
+  assert.equal(fs.existsSync(third), false)
 })
 
 test('新安装及格式错误的 Claude 档案均可安全处理', async (t) => {

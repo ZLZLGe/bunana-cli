@@ -111,13 +111,22 @@ export async function configure(
   ctx,
   tool,
   specs,
-  { mode = 'apply', decisions = {}, snapshot, snapshotDir, metadata, writer = replace } = {},
+  {
+    mode = 'apply',
+    decisions = {},
+    snapshot,
+    snapshotDir,
+    metadata,
+    retainedOnRestore,
+    writer = replace,
+  } = {},
 ) {
   return locked(ctx, 'configuration', async () => {
     const recovery = await recover(ctx, decisions)
     if (recovery.conflicts.length) return recovery
     const file = ledgerPath(ctx, tool)
     const book = ledger(ctx, tool, { resolveActive: true, legacyDir: snapshotDir })
+    const retained = mode === 'restore' && retainedOnRestore?.(ctx, book, decisions)
     const ops = [],
       conflicts = [],
       snapshots = {}
@@ -152,6 +161,7 @@ export async function configure(
         const doc = document(spec.format, before.raw)
         const original = document(spec.format, active.original.raw)
         let raw = before.raw
+        let retainedField = false
         const wanted = new Set(spec.fields.map((f) => JSON.stringify(f.keys)))
         const retired = Object.values(active.owned).filter(
           (f) => !wanted.has(JSON.stringify(f.keys)),
@@ -163,6 +173,11 @@ export async function configure(
             id = JSON.stringify(keys)
           const prior = active.owned[id],
             current = field(doc, keys)
+          if (retained && retained.has(JSON.stringify([target, ...keys]))) {
+            delete active.owned[id]
+            retainedField = true
+            continue
+          }
           const releasing = mode === 'restore' || !wanted.has(id)
           const goal = releasing ? prior.before : change.set
           if (prior && !equal(current, prior.last) && !equal(current, goal)) {
@@ -180,7 +195,8 @@ export async function configure(
         }
         if (mode === 'restore') {
           // Exact inverse for an unedited file, including whitespace, original permissions and absence.
-          if (before.raw === active.rendered && active.pristine) raw = active.original.raw
+          if (!retainedField && before.raw === active.rendered && active.pristine)
+            raw = active.original.raw
           delete book.active[target]
         } else {
           active.pristine =
@@ -191,7 +207,11 @@ export async function configure(
         }
         snapshots[target] = before
         const newMode =
-          mode === 'restore' && raw === active.original.raw ? active.original.mode : 0o600
+          mode === 'restore' && raw === active.original.raw
+            ? active.original.mode
+            : retainedField && raw === before.raw
+              ? before.mode
+              : 0o600
         if (
           raw !== before.raw ||
           (raw !== null && process.platform !== 'win32' && newMode !== before.mode)

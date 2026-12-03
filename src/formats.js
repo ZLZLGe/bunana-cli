@@ -69,19 +69,17 @@ export function field(doc, keys) {
   if (ptr && typeof ptr === 'object') return { value: JSON.parse(JSON.stringify(ptr)) }
   return { value: ptr }
 }
-// jsonc-parser's regular property deletion also removes nearby comments. Delete only the
-// property and its separator, leaving sibling comments exactly where the user put them.
-function removeJsonProperty(source, keys, eol) {
-  const object = findNodeAtLocation(parseTree(source, [], { allowTrailingComma: true }), keys)
-    ?.parent?.parent
-  const properties = object?.children || []
-  const index = properties.findIndex((p) => p.children[0].value === keys.at(-1))
-  if (index < 0) return source
-  const prop = properties[index],
-    end = prop.offset + prop.length
+// Delete just an object property or array element and its comma, keeping neighboring comments.
+function removeJsonItem(source, keys, eol) {
+  const value = findNodeAtLocation(parseTree(source, [], { allowTrailingComma: true }), keys)
+  const item = value?.parent?.type === 'property' ? value.parent : value
+  if (!item?.parent) return source
+  const siblings = item.parent.children
+  const index = siblings.indexOf(item),
+    end = item.offset + item.length
   const scanner = createScanner(source)
   const edits = []
-  scanner.setPosition(prop.offset)
+  scanner.setPosition(item.offset)
   const notes = []
   for (
     let kind = scanner.scan();
@@ -92,14 +90,14 @@ function removeJsonProperty(source, keys, eol) {
       notes.push(source.slice(scanner.getTokenOffset(), scanner.getPosition()))
   }
   edits.push({
-    offset: prop.offset,
-    length: prop.length,
+    offset: item.offset,
+    length: item.length,
     content: notes.length ? notes.join(eol) + eol : '',
   })
   const separator = createScanner(source, true)
   separator.setPosition(end)
   if (separator.scan() !== SyntaxKind.CommaToken && index > 0) {
-    const prev = properties[index - 1]
+    const prev = siblings[index - 1]
     separator.setPosition(prev.offset + prev.length)
     separator.scan()
   }
@@ -211,16 +209,16 @@ export function edit(format, raw, keys, desired) {
         eol,
       },
     }
+    let location = keys
     if (format === 'desktop-profile-index' && keys[0] === 'entries' && keys.length === 2) {
       const entries = document('json', source).entries || []
       const index = entries.findIndex((entry) => entry.id === keys[1])
-      out = applyEdits(source, modify(source, ['entries', index], desired.value, options))
-    } else {
-      out =
-        'value' in desired
-          ? applyEdits(source, modify(source, keys, desired.value, options))
-          : removeJsonProperty(source, keys, eol)
+      location = ['entries', index]
     }
+    out =
+      'value' in desired
+        ? applyEdits(source, modify(source, location, desired.value, options))
+        : removeJsonItem(source, location, eol)
   }
   if (!equal(field(document(format, out), keys), desired))
     throw Error('写入校验失败：' + keys.join('.'))
