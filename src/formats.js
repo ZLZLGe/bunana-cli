@@ -1,5 +1,13 @@
-import { parse, modify, applyEdits, findNodeAtLocation, parseTree } from 'jsonc-parser'
-import { parse as parseToml, patch } from '@decimalturn/toml-patch'
+import {
+  parse,
+  modify,
+  applyEdits,
+  findNodeAtLocation,
+  parseTree,
+  createScanner,
+  SyntaxKind,
+} from 'jsonc-parser'
+import { parse as parseToml, parseDocument, patch } from '@decimalturn/toml-patch'
 import { parse as validateToml } from 'smol-toml'
 import { isDeepStrictEqual as equal } from 'node:util'
 
@@ -45,6 +53,86 @@ export function field(doc, keys) {
   if (ptr && typeof ptr === 'object') return { value: JSON.parse(JSON.stringify(ptr)) }
   return { value: ptr }
 }
+// jsonc-parser's regular property deletion also removes nearby comments. Delete only the
+// property and its separator, leaving sibling comments exactly where the user put them.
+function removeJsonProperty(source, keys, eol) {
+  const object = findNodeAtLocation(parseTree(source, [], { allowTrailingComma: true }), keys)
+    ?.parent?.parent
+  const properties = object?.children || []
+  const index = properties.findIndex((p) => p.children[0].value === keys.at(-1))
+  if (index < 0) return source
+  const prop = properties[index],
+    end = prop.offset + prop.length
+  const scanner = createScanner(source)
+  const edits = []
+  scanner.setPosition(prop.offset)
+  const notes = []
+  for (
+    let kind = scanner.scan();
+    scanner.getTokenOffset() < end && kind !== SyntaxKind.EOF;
+    kind = scanner.scan()
+  ) {
+    if (kind === SyntaxKind.LineCommentTrivia || kind === SyntaxKind.BlockCommentTrivia)
+      notes.push(source.slice(scanner.getTokenOffset(), scanner.getPosition()))
+  }
+  edits.push({
+    offset: prop.offset,
+    length: prop.length,
+    content: notes.length ? notes.join(eol) + eol : '',
+  })
+  const separator = createScanner(source, true)
+  separator.setPosition(end)
+  if (separator.scan() !== SyntaxKind.CommaToken && index > 0) {
+    const prev = properties[index - 1]
+    separator.setPosition(prev.offset + prev.length)
+    separator.scan()
+  }
+  if (separator.getToken() === SyntaxKind.CommaToken)
+    edits.push({ offset: separator.getTokenOffset(), length: 1, content: '' })
+  return applyEdits(source, edits)
+}
+
+function tomlRows(raw) {
+  const rows = []
+  for (const block of parseDocument(raw).cst) {
+    rows.push(block)
+    if (block.items) rows.push(...block.items)
+  }
+  return rows.sort(
+    (a, b) => a.loc.start.line - b.loc.start.line || a.loc.start.column - b.loc.start.column,
+  )
+}
+
+function preserveTomlComments(before, after, eol) {
+  if (!before.includes('#')) return after
+  const rows = tomlRows(after)
+  const counts = new Map()
+  for (const row of rows)
+    if (row.type === 'Comment') counts.set(row.raw, (counts.get(row.raw) || 0) + 1)
+  const missing = []
+  for (const row of tomlRows(before)) {
+    if (row.type !== 'Comment') continue
+    const count = counts.get(row.raw) || 0
+    if (count) counts.set(row.raw, count - 1)
+    else missing.push(row.raw)
+  }
+  if (!missing.length) return after
+  // TOML Patch considers adjacent comments owned by the deleted field. Retain them at the
+  // next surviving setting, or the end of the document, outside any multiline value.
+  const oldLines = before.split(/\r?\n/),
+    lines = after.split(/\r?\n/)
+  let changed = 0
+  while (
+    changed < oldLines.length &&
+    changed < lines.length &&
+    oldLines[changed] === lines[changed]
+  )
+    changed++
+  const next = rows.find((row) => row.type !== 'Comment' && row.loc.start.line - 1 >= changed)
+  const at = next ? next.loc.start.line - 1 : lines.length - Number(lines.at(-1) === '')
+  lines.splice(at, 0, ...missing)
+  return lines.join(eol)
+}
 export function edit(format, raw, keys, desired) {
   if (raw?.startsWith('\uFEFF')) return '\uFEFF' + edit(format, raw.slice(1), keys, desired)
   const doc = document(format, raw)
@@ -69,7 +157,11 @@ export function edit(format, raw, keys, desired) {
     const lines = (raw || '').split(/\r?\n/)
     const index = lines.findIndex((l) => l.match(envLine)?.[2] === name)
     if (!('value' in desired)) {
-      if (index >= 0) lines.splice(index, 1)
+      if (index >= 0) {
+        const comment = lines[index].match(envLine)[5].trimStart()
+        if (comment) lines[index] = lines[index].match(/^\s*/)[0] + comment
+        else lines.splice(index, 1)
+      }
     } else {
       const val = /^[A-Za-z0-9_.:/@+-]+$/.test(desired.value)
         ? desired.value
@@ -89,6 +181,7 @@ export function edit(format, raw, keys, desired) {
     if ('value' in desired) ptr[keys.at(-1)] = desired.value
     else delete ptr[keys.at(-1)]
     out = patch(raw ?? '', doc).replace(/\r?\n/g, eol)
+    if (!('value' in desired)) out = preserveTomlComments(raw || '', out, eol)
   } else {
     const source = raw ?? '{}\n'
     const options = {
@@ -98,7 +191,10 @@ export function edit(format, raw, keys, desired) {
         eol,
       },
     }
-    out = applyEdits(source, modify(source, keys, desired.value, options))
+    out =
+      'value' in desired
+        ? applyEdits(source, modify(source, keys, desired.value, options))
+        : removeJsonProperty(source, keys, eol)
   }
   if (!equal(field(document(format, out), keys), desired))
     throw Error('写入校验失败：' + keys.join('.'))
