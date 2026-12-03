@@ -1,0 +1,6 @@
+{
+  "name": "bunana", "version": "0.1.0", "private": true,
+  "description": "BuNaNa 本地 CLI 配置控制台", "license": "MIT", "type": "module",
+  "engines": {"node": ">=18.18"}, "bin": {"bunana": "./src/cli.js"},
+  "scripts": {"test": "node --test test/*.test.js"}
+}
