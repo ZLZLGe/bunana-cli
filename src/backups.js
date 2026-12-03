@@ -37,23 +37,59 @@ async function replace(file, state) {
   if (state.raw !== null && state.mode !== null && process.platform !== 'win32')
     fs.chmodSync(file, state.mode)
 }
-async function recover(ctx) {
+export function pendingTool(ctx) {
+  return readJSON(checkPath(ctx, journalPath(ctx)))?.tool
+}
+async function recover(ctx, decisions = {}) {
   const journal = readJSON(journalPath(ctx))
-  if (!journal) return
-  const externallyChanged = []
-  for (const op of [...journal].reverse()) {
+  if (!journal) return { applied: false, conflicts: [] }
+  // The cursor is persisted before each write. Never roll back a later file which
+  // another program changed before we reached it. Older journals stored the operations alone.
+  const attempted = Array.isArray(journal) ? journal : journal.ops.slice(0, journal.started)
+  const conflicts = [],
+    rollback = []
+  for (const op of attempted.reverse()) {
     checkPath(ctx, op.file)
     const current = capture(op.file)
     if (equal(current, op.before)) continue
-    if (current.raw !== op.after.raw) {
-      externallyChanged.push(op.file)
-      continue
+    let target = op.before
+    if (current.raw !== op.after.raw && current.raw !== op.before.raw) {
+      if (!op.format || !op.fields || current.raw === null) {
+        const choice = conflictChoice(conflicts, decisions, op.file, ['整份文件'])
+        if (choice !== 'replace') continue
+      } else {
+        const before = document(op.format, op.before.raw)
+        const after = document(op.format, op.after.raw)
+        const live = document(op.format, current.raw)
+        let raw = current.raw
+        for (const keys of op.fields) {
+          const old = field(before, keys),
+            written = field(after, keys),
+            observed = field(live, keys)
+          if (equal(old, written) || equal(observed, old)) continue
+          if (
+            !equal(observed, written) &&
+            conflictChoice(conflicts, decisions, op.file, keys) !== 'replace'
+          )
+            continue
+          raw = edit(op.format, raw, keys, old)
+          raw = prune(op.format, raw, before, keys)
+        }
+        target = { raw, mode: op.before.mode ?? current.mode }
+      }
     }
-    await replace(op.file, op.before)
+    if (target.raw !== null && current.mode !== null && current.mode !== op.after.mode)
+      target = { ...target, mode: current.mode }
+    if (!equal(current, target)) rollback.push({ file: op.file, current, target })
+  }
+  if (conflicts.length) return { applied: false, conflicts }
+  for (const op of rollback) {
+    if (!equal(capture(op.file), op.current))
+      throw Error('文件再次被修改，已保留恢复记录：' + op.file)
+    await replace(op.file, op.target)
   }
   await writeText(journalPath(ctx), null)
-  if (externallyChanged.length)
-    throw Error('已回滚本次写入并保留外部修改：' + externallyChanged.join('、'))
+  return { applied: attempted.length > 0, conflicts: [] }
 }
 function conflictChoice(conflicts, decisions, file, keys) {
   const id = JSON.stringify([file, ...keys])
@@ -72,7 +108,8 @@ export async function configure(
   { mode = 'apply', decisions = {}, snapshot, metadata, writer = replace } = {},
 ) {
   return locked(ctx, 'configuration', async () => {
-    await recover(ctx)
+    const recovery = await recover(ctx, decisions)
+    if (recovery.conflicts.length) return recovery
     const file = ledgerPath(ctx, tool)
     const book = ledger(ctx, tool)
     const ops = [],
@@ -145,24 +182,33 @@ export async function configure(
           raw !== before.raw ||
           (raw !== null && process.platform !== 'win32' && newMode !== before.mode)
         )
-          ops.push({ file: target, before, after: { raw, mode: newMode } })
+          ops.push({
+            file: target,
+            before,
+            after: { raw, mode: newMode },
+            format: spec.format,
+            fields: changes.map((c) => c.keys),
+          })
       }
     }
     if (conflicts.length) return { applied: false, conflicts }
-    if (!Object.keys(snapshots).length) return { applied: false, conflicts: [] }
+    if (!Object.keys(snapshots).length) return recovery
     remember(book, snapshots)
     if (metadata) book.metadata = metadata
     if (!Object.keys(book.active).length) delete book.metadata
     ops.push({ file, before: capture(file), after: { raw: jsonText(book), mode: 0o600 } })
-    await writeText(journalPath(ctx), jsonText(ops))
+    const journal = { tool, ops, started: 0 }
     try {
       for (const op of ops) {
         if (!equal(capture(op.file), op.before)) throw Error('文件已被其他程序修改：' + op.file)
+        journal.started++
+        await writeText(journalPath(ctx), jsonText(journal))
         await writer(op.file, op.after, replace)
       }
       await writeText(journalPath(ctx), null)
     } catch (err) {
-      await recover(ctx)
+      const recovered = await recover(ctx)
+      if (recovered.conflicts.length) return recovered
       throw err
     }
     return { applied: true, conflicts: [] }

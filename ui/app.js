@@ -164,7 +164,11 @@ function draw() {
         title = el('div', undefined, 'title')
       title.append(
         el('h2', t.name),
-        el('span', t.active ? '已接入' : '未接入', 'status ' + (t.active ? 'on' : '')),
+        el(
+          'span',
+          t.interrupted ? '上次配置中断，可恢复' : t.active ? '已接入' : '未接入',
+          'status ' + (t.active ? 'on' : ''),
+        ),
       )
       const label = el('label', '模型'),
         models = select(

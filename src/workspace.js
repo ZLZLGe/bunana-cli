@@ -1,6 +1,6 @@
 import { session, bootstrap, account, authorized } from './session.js'
 import { checkPath, locked } from './storage.js'
-import { configure, ledger } from './backups.js'
+import { configure, ledger, pendingTool } from './backups.js'
 import { tools, toolFor, usable, modelsFor } from './catalog.js'
 import { detect } from './detect.js'
 
@@ -45,6 +45,7 @@ export function workspace(
   async function overview() {
     const data = await getBootstrap(ctx)
     const { token } = bound(data)
+    const pending = pendingTool(ctx)
     const cards = await Promise.all(
       Object.entries(tools).map(async ([id, tool]) => {
         const book = ledger(ctx, id)
@@ -55,7 +56,8 @@ export function workspace(
           paths: tool.paths(ctx),
           managed: book.metadata || null,
           models: modelsFor(id, data, token),
-          active: Object.keys(book.active).length > 0,
+          active: Object.keys(book.active).length > 0 || pending === id,
+          interrupted: pending === id,
         }
       }),
     )
