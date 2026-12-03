@@ -100,7 +100,8 @@ async function recover(ctx, decisions = {}) {
 function conflictChoice(conflicts, decisions, file, keys) {
   const id = JSON.stringify([file, ...keys])
   const choice = decisions?.[id] || decisions?.all
-  if (!['keep', 'replace'].includes(choice)) conflicts.push({ id, file, field: keys.join('.') })
+  if (!['keep', 'replace'].includes(choice) && !conflicts.some((item) => item.id === id))
+    conflicts.push({ id, file, field: keys.join('.') })
   return choice
 }
 function remember(book, snapshots) {
@@ -126,10 +127,14 @@ export async function configure(
     if (recovery.conflicts.length) return recovery
     const file = ledgerPath(ctx, tool)
     const book = ledger(ctx, tool, { resolveActive: true, legacyDir: snapshotDir })
-    const retained = mode === 'restore' && retainedOnRestore?.(ctx, book, decisions)
     const ops = [],
       conflicts = [],
       snapshots = {}
+    const retained =
+      mode === 'restore' &&
+      retainedOnRestore?.(ctx, book, (target, keys) =>
+        conflictChoice(conflicts, decisions, target, keys),
+      )
     if (mode === 'snapshot') {
       const saved =
         snapshot === 'baseline' ? book.baseline : book.history.find((h) => h.id === snapshot)?.files

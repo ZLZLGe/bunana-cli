@@ -111,6 +111,48 @@ test('独立配置桌面版，恢复时保留新添加和重新排序的其他�
   assert.equal(fs.existsSync(third), false)
 })
 
+test('改选原来登记的第三方档案，只有恢复会停用它时才询问', async (t) => {
+  for (const [oldMode, choice] of [
+    ['1p', 'keep'],
+    ['1p', 'replace'],
+    ['3p', null],
+  ]) {
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), 'bunana-desktop-mode-'))
+    t.after(() => fs.rmSync(home, { recursive: true, force: true }))
+    const ctx = context(undefined, home, {}),
+      ws = workspace(ctx)
+    const [profile, index, third, normal] = claudeDesktop.paths(ctx)
+    for (const file of [index, normal]) fs.mkdirSync(path.dirname(file), { recursive: true })
+    const original = JSON.stringify({ deploymentMode: oldMode, other: 17 })
+    fs.writeFileSync(normal, original)
+    if (oldMode === '3p') fs.writeFileSync(third, original)
+    const meta = { entries: [{ id: 'previous', name: 'My other provider' }], appliedId: 'previous' }
+    fs.writeFileSync(index, JSON.stringify(meta))
+    const specs = claudeDesktop.files(ctx, { key: 'demo', model: { id: 'claude-sonnet-4-5' } })
+    await configure(ctx, 'claude-desktop', specs)
+    const current = JSON.parse(fs.readFileSync(index, 'utf8'))
+    current.appliedId = 'previous'
+    fs.writeFileSync(index, JSON.stringify(current))
+    const first = await ws.restore('claude-desktop')
+    if (choice) {
+      assert.deepEqual(
+        first.conflicts.map((c) => c.field),
+        ['appliedId'],
+      )
+      assert.equal(JSON.parse(fs.readFileSync(normal, 'utf8')).deploymentMode, '3p')
+      assert.ok((await ws.restore('claude-desktop', { [first.conflicts[0].id]: choice })).applied)
+    } else assert.deepEqual(first, { applied: true, conflicts: [] })
+    assert.deepEqual(JSON.parse(fs.readFileSync(index, 'utf8')), meta)
+    assert.equal(fs.existsSync(profile), false)
+    const mode = choice === 'replace' ? '1p' : '3p'
+    assert.deepEqual(JSON.parse(fs.readFileSync(normal, 'utf8')), {
+      deploymentMode: mode,
+      other: 17,
+    })
+    assert.equal(fs.existsSync(third), mode === '3p')
+  }
+})
+
 test('新安装及格式错误的 Claude 档案均可安全处理', async (t) => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'bunana-desktop-new-'))
   t.after(() => fs.rmSync(home, { recursive: true, force: true }))

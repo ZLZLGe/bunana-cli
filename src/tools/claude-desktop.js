@@ -29,30 +29,34 @@ export const claudeDesktop = {
   acceptsModel: (name) =>
     /^(?:anthropic\/)?claude-(?:sonnet|opus|haiku)-[a-z0-9][a-z0-9._-]*$/i.test(name),
   restartHint: '接入或恢复后，请完全退出并重新打开 Claude 桌面版。',
-  retainedOnRestore(ctx, book, decisions) {
+  retainedOnRestore(ctx, book, choose) {
     const retained = new Set()
     const index = Object.keys(book.active).find(
       (file) => book.active[file].format === 'desktop-profile-index',
     )
-    if (!index || (decisions?.[JSON.stringify([index, 'appliedId'])] || decisions?.all) !== 'keep')
-      return retained
+    if (!index) return
     const meta = document('desktop-profile-index', readText(checkPath(ctx, index)))
     if (
       !meta.appliedId ||
       meta.appliedId === desktopProfileId ||
       !Object.hasOwn(meta.entries || {}, meta.appliedId)
     )
-      return retained
+      return
     // An explicitly retained third-party profile needs both startup files to stay in 3p mode.
     // Use the ledger's original paths, including when the configuration directory has since moved.
+    const thirdPartyDir = path.dirname(path.dirname(index))
+    let desktopUsesThirdParty = false
     for (const [file, record] of Object.entries(book.active)) {
-      if (
-        record.owned[JSON.stringify(['deploymentMode'])] &&
-        document(record.format, readText(checkPath(ctx, file))).deploymentMode === '3p'
-      )
-        retained.add(JSON.stringify([file, 'deploymentMode']))
+      const field = record.owned[JSON.stringify(['deploymentMode'])]
+      if (!field || document(record.format, readText(checkPath(ctx, file))).deploymentMode !== '3p')
+        continue
+      if (path.dirname(file) !== thirdPartyDir) desktopUsesThirdParty = true
+      if (field.before.value !== '3p') retained.add(JSON.stringify([file, 'deploymentMode']))
     }
-    return retained
+    // A previously dormant profile may have exactly the same ID as the baseline. Switching back
+    // to official mode would still override the user's later selection, so ask in that case too.
+    if (desktopUsesThirdParty && retained.size && choose(index, ['appliedId']) === 'keep')
+      return retained
   },
   paths(ctx, paths = path, platform = process.platform) {
     let normal, thirdParty
