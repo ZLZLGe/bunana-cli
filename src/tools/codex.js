@@ -4,7 +4,7 @@ import { setting } from '../backups.js'
 export const codex = {
   name: 'Codex',
   bin: 'codex',
-  restartHint: '终端和桌面版共用这份配置。接入或恢复后请完全退出并重新打开桌面版，再新建对话。',
+  restartHint: '终端和桌面版需使用同一配置目录。接入或恢复后，请完全退出桌面版，重新打开并新建对话。',
   protocols: ['openai-response'],
   paths(ctx, paths = path) {
     const dir = paths.resolve(ctx.env.CODEX_HOME || paths.join(ctx.home, '.codex'))
