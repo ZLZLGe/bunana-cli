@@ -83,3 +83,87 @@ test('预览限定本机并隔离个人配置', () => {
     {},
   )
 })
+
+test('服务端返回 401 时 logout 仍清理本地会话，损坏的 session.json 重新配对可自愈', async (t) => {
+  let logoutStatus = 401
+  const server = http.createServer(async (req, res) => {
+    for await (const _ of req) {
+    }
+    if (req.url.endsWith('exchange')) {
+      return res.end(
+        JSON.stringify({
+          success: true,
+          data: {
+            access_token: 'new-access',
+            refresh_token: 'new-refresh',
+            access_expires_at: Date.now() / 1000 + 600,
+            api_key: { id: 9, key: 'sk-recovered' },
+          },
+        }),
+      )
+    }
+    if (req.url.endsWith('logout')) {
+      res.writeHead(logoutStatus)
+      return res.end(JSON.stringify({ success: false, code: 'UNAUTHORIZED' }))
+    }
+    res.writeHead(404)
+    res.end()
+  })
+  await new Promise((r) => server.listen(0, '127.0.0.1', r))
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'bunana-session-heal-'))
+  t.after(() => {
+    server.closeAllConnections()
+    server.close()
+    fs.rmSync(home, { recursive: true, force: true })
+  })
+  const ctx = context('http://127.0.0.1:' + server.address().port, home)
+  const sessionFile = path.join(ctx.state, 'session.json')
+  fs.mkdirSync(ctx.state, { recursive: true })
+  fs.writeFileSync(sessionFile, '{corrupted json')
+  const paired = await pair(ctx, 're-pair-code')
+  assert.equal(paired.access_token, 'new-access')
+  assert.equal(session(ctx).refresh_token, 'new-refresh')
+
+  // 500 error preserves local session and rejects.
+  logoutStatus = 500
+  await assert.rejects(logout(ctx), /500/)
+  assert.equal(fs.existsSync(sessionFile), true)
+
+  // 401 (already revoked/expired server-side) still cleans up local session.json.
+  logoutStatus = 401
+  await logout(ctx)
+  assert.equal(fs.existsSync(sessionFile), false)
+})
+
+test('pair 在 session.json 为符号链接或非常规文件时拒绝且不消耗授权码', async (t) => {
+  let exchanges = 0
+  const server = http.createServer(async (req, res) => {
+    for await (const _ of req) {
+    }
+    if (req.url.endsWith('exchange')) exchanges++
+    res.end(JSON.stringify({ success: true, data: {} }))
+  })
+  await new Promise((r) => server.listen(0, '127.0.0.1', r))
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'bunana-session-guard-'))
+  t.after(() => {
+    server.closeAllConnections()
+    server.close()
+    fs.rmSync(home, { recursive: true, force: true })
+  })
+  const ctx = context('http://127.0.0.1:' + server.address().port, home)
+  fs.mkdirSync(ctx.state, { recursive: true })
+  const sessionFile = path.join(ctx.state, 'session.json')
+  // Directory at session.json must throw before calling /exchange.
+  fs.mkdirSync(sessionFile)
+  await assert.rejects(pair(ctx, 'unused-code-1'), /不是常规文件/)
+  assert.equal(exchanges, 0)
+  fs.rmdirSync(sessionFile)
+  // Symlink at session.json inside preview dir must throw before calling /exchange.
+  if (process.platform !== 'win32') {
+    const outside = path.join(home, 'outside.json')
+    fs.writeFileSync(outside, '{}')
+    fs.symlinkSync(outside, sessionFile)
+    await assert.rejects(pair(ctx, 'unused-code-2'), /符号链接/)
+    assert.equal(exchanges, 0)
+  }
+})

@@ -1,27 +1,25 @@
 #!/usr/bin/env node
 import version from './version.cjs'
-import { context, locked } from './storage.js'
+import { context, locked, redactError } from './storage.js'
 import { logout, pair, refresh } from './session.js'
 import { workspace } from './workspace.js'
 import { diagnose } from './doctor.js'
 import { testTool } from './probe.js'
 import { serve } from './server.js'
-import { headless, openURL, wizard } from './terminal.js'
+import { headless, openURL, parseArgs, wizard } from './terminal.js'
 import { tools } from './catalog.js'
 
-const args = process.argv.slice(2)
-const flag = (name) => args.find((a) => a.startsWith('--' + name + '='))?.slice(name.length + 3)
-const words = args.filter((a) => !a.startsWith('-'))
+const { words, flag, has } = parseArgs(process.argv.slice(2))
 const help =
   'bunana [--code=授权码] [--web | --terminal]\nstatus · refresh · apply 工具 [--model=模型] · test 工具 · restore 工具 [--keep|--replace] · switch 分组 --confirm-key=编号 · doctor · logout [--restore]'
 async function main() {
-  if (args.includes('--help') || words[0] === 'help') return console.log(help)
-  if (args.includes('--version')) return console.log(version)
+  if (has('help') || words[0] === 'help') return console.log(help)
+  if (has('version')) return console.log(version)
   const ctx = context(flag('local-preview')),
     ws = workspace(ctx)
-  const restoreChoice = args.includes('--keep')
+  const restoreChoice = has('keep')
     ? { all: 'keep' }
-    : args.includes('--replace')
+    : has('replace')
       ? { all: 'replace' }
       : {}
   if (flag('code')) await locked(ctx, 'actions', () => pair(ctx, flag('code')))
@@ -35,7 +33,7 @@ async function main() {
   }
   const [cmd, id] = words
   if (cmd === 'logout') {
-    if (args.includes('--restore')) {
+    if (has('restore')) {
       for (const name of Object.keys(tools)) {
         const r = await ws.restore(name, restoreChoice)
         if (r.conflicts.length)
@@ -68,8 +66,8 @@ async function main() {
     return
   }
   if (cmd === 'switch') {
-    const r = await ws.switchGroup(id, Number(flag('confirm-key')))
-    console.log('已切换到', r.group)
+    const r = await ws.switchGroup(id ?? '', Number(flag('confirm-key')))
+    console.log('已切换到', r.group || '跟随账户')
     for (const x of r.results) console.log(x.name, x.message)
     return
   }
@@ -78,7 +76,7 @@ async function main() {
   const state = await ws.overview()
   if (cmd === 'status') {
     const k = state.user.key
-    if (args.includes('--json')) return console.log(JSON.stringify(state))
+    if (has('json')) return console.log(JSON.stringify(state))
     console.log(
       state.user.username,
       '余额',
@@ -90,7 +88,7 @@ async function main() {
       console.log(t.name, t.active ? '已接入' : '未接入', t.version || '未检测到安装')
     return
   }
-  if (args.includes('--terminal') || (!args.includes('--web') && headless())) {
+  if (has('terminal') || (!has('web') && headless())) {
     if (!process.stdin.isTTY)
       return console.log(
         '无交互终端。使用 status 查看账号，或使用 apply、restore。需要浏览器时加 --web。',
@@ -101,19 +99,19 @@ async function main() {
   const launch = async () => {
     const url = local.launch()
     console.log('本地控制台 ' + url)
-    if (!args.includes('--no-open')) await openURL(url)
+    if (!has('no-open')) await openURL(url)
   }
-  await launch()
+  process.once('SIGINT', () => local.close())
   if (process.stdin.isTTY) {
     process.stdin.setEncoding('utf8')
     process.stdin.on('data', (s) => {
-      if (s.trim() === 'o') launch().catch((e) => console.error(e.message))
+      if (s.trim() === 'o') launch().catch((e) => console.error(redactError(e)))
     })
     local.server.once('close', () => process.stdin.pause())
   }
-  process.once('SIGINT', () => local.close())
+  await launch()
 }
 main().catch((e) => {
-  console.error(e.message)
+  console.error(redactError(e))
   process.exitCode = 1
 })

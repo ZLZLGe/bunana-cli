@@ -24,7 +24,7 @@ bunana --local-preview=http://127.0.0.1:端口 logout --restore
 npm ci
 npm test
 npm run bundle:local
-npm run preview:build -- ../bananacode-gateway-cli-release
+npm run preview:build -- ../bananacode-gateway
 npm run preview:serve
 ```
 

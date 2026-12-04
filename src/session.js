@@ -47,14 +47,20 @@ export function session(ctx) {
 }
 export async function pair(ctx, code) {
   return locked(ctx, 'session', async () => {
-    const old = readJSON(file(ctx))
+    const target = file(ctx)
+    let old = null
+    try {
+      old = readJSON(target)
+    } catch (e) {
+      if (!String(e?.message || '').startsWith('本地状态文件格式有误')) throw e
+    }
     const result = await request(ctx, '/api/client/auth/exchange', {
       method: 'POST',
       body: { code, device_name: os.hostname(), cli_version: version },
     })
     if (!result?.access_token || !result.refresh_token) throw Error('网关没有返回完整会话')
     const next = { ...result, gateway: ctx.gateway }
-    await writeText(file(ctx), jsonText(next))
+    await writeText(target, jsonText(next), { private: true })
     if (old?.gateway === ctx.gateway && old.refresh_token !== next.refresh_token) {
       await request(ctx, '/api/client/auth/logout', {
         method: 'POST',
@@ -73,7 +79,7 @@ export async function refresh(ctx, previous) {
       body: { refresh_token: current.refresh_token },
     })
     const saved = { ...current, ...next }
-    await writeText(file(ctx), jsonText(saved))
+    await writeText(file(ctx), jsonText(saved), { private: true })
     return saved
   })
 }
@@ -109,10 +115,14 @@ export function account(ctx, data) {
 export async function logout(ctx) {
   return locked(ctx, 'session', async () => {
     const current = session(ctx)
-    await request(ctx, '/api/client/auth/logout', {
-      method: 'POST',
-      body: { refresh_token: current.refresh_token },
-    })
+    try {
+      await request(ctx, '/api/client/auth/logout', {
+        method: 'POST',
+        body: { refresh_token: current.refresh_token },
+      })
+    } catch (e) {
+      if (!(e instanceof GatewayError && e.status === 401)) throw e
+    }
     await writeText(file(ctx), null)
   })
 }

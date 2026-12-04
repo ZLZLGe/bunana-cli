@@ -14,9 +14,11 @@ import { isDeepStrictEqual as equal } from 'node:util'
 const envLine =
   /^(\s*(?:export\s+)?)([A-Za-z_][\w]*)(\s*=\s*)("(?:\\.|[^"\\])*"|'[^']*'|[^#\r\n]*?)(\s*(?:#.*)?)$/
 function envValue(raw) {
-  if (raw.startsWith('"') && raw.endsWith('"'))
-    return raw.slice(1, -1).replace(/\\n/g, '\n').replace(/\\r/g, '\r').replace(/\\"/g, '"')
-  if (raw.startsWith("'")) return raw.slice(1, -1)
+  if (raw.length >= 2 && raw.startsWith('"') && raw.endsWith('"'))
+    return raw
+      .slice(1, -1)
+      .replace(/\\([nr"\\])/g, (_, ch) => (ch === 'n' ? '\n' : ch === 'r' ? '\r' : ch))
+  if (raw.length >= 2 && raw.startsWith("'") && raw.endsWith("'")) return raw.slice(1, -1)
   return raw.trim()
 }
 export function document(format, raw) {
@@ -26,9 +28,12 @@ export function document(format, raw) {
     for (const line of (raw || '').split(/\r?\n/)) {
       const m = line.match(envLine)
       if (m) {
-        if ((/^["']/.test(m[4]) && m[4].at(-1) !== m[4][0]) || Object.hasOwn(out, m[2]))
-          out[m[2]] = { duplicate: true }
-        else out[m[2]] = envValue(m[4])
+        const val = m[4]
+        const unclosed =
+          (val.startsWith('"') && !/^"(?:\\.|[^"\\])*"$/.test(val)) ||
+          (val.startsWith("'") && !/^'[^']*'$/.test(val))
+        if (unclosed || Object.hasOwn(out, m[2])) out[m[2]] = { duplicate: true }
+        else out[m[2]] = envValue(val)
       }
     }
     return out

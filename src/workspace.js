@@ -1,7 +1,7 @@
 import { session, bootstrap, account, authorized } from './session.js'
-import { checkPath, locked } from './storage.js'
+import { checkPath, isWSL, locked, pathKey, redactError } from './storage.js'
 import { configure, ledger, pendingTool } from './backups.js'
-import { tools, toolFor, usable, modelsFor } from './catalog.js'
+import { tools, toolFor, usable, modelsFor, presetFor } from './catalog.js'
 import { detect, bundledCodexModels } from './detect.js'
 
 export function workspace(
@@ -40,9 +40,17 @@ export function workspace(
     const v = await installed(id)
     tool.paths(ctx).forEach((file) => checkPath(ctx, file))
     const bundled = id === 'codex' ? await codexModels(ctx) : undefined
-    const specs = tool.files(ctx, { key, model, models, version: v, bundled })
+    const specs = tool.files(ctx, {
+      key,
+      model,
+      models,
+      version: v,
+      bundled,
+      preset: presetFor(id, data),
+    })
     const active = ledger(ctx, id, { resolveActive: true }).active
-    if (Object.keys(active).some((file) => !specs.some((spec) => spec.path === file)))
+    const specKeys = new Set(specs.map((spec) => pathKey(spec.path)))
+    if (Object.keys(active).some((file) => !specKeys.has(pathKey(file))))
       throw Error('工具配置目录已切换，请先恢复原目录再接入')
     return configure(ctx, id, specs, {
       decisions,
@@ -53,6 +61,7 @@ export function workspace(
     const data = await getBootstrap(ctx)
     const { token } = bound(data)
     const pending = pendingTool(ctx)
+    const wsl = isWSL(ctx)
     const cards = await Promise.all(
       Object.entries(tools).map(async ([id, tool]) => {
         const book = ledger(ctx, id)
@@ -60,6 +69,7 @@ export function workspace(
           id,
           name: tool.name,
           hint: tool.restartHint,
+          wslHint: wsl ? tool.wslHint || null : null,
           version: await installed(id),
           paths: tool.paths(ctx),
           managed: book.metadata || null,
@@ -78,6 +88,7 @@ export function workspace(
       topup: ctx.gateway + '/wallet',
       gateway: ctx.gateway,
       preview: ctx.preview,
+      wsl,
     }
   }
   async function switchGroup(group, confirmId) {
@@ -110,7 +121,7 @@ export function workspace(
           ...result,
         })
       } catch (e) {
-        results.push({ id, name: tool.name, message: e.message, applied: false })
+        results.push({ id, name: tool.name, message: redactError(e), applied: false })
       }
     }
     return { group, results }

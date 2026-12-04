@@ -5,6 +5,8 @@ export const codex = {
   name: 'Codex',
   bin: 'codex',
   restartHint: '终端和桌面版需使用同一配置目录。接入或恢复后，请完全退出桌面版，重新打开并新建对话。',
+  wslHint:
+    '当前处于 WSL 环境，配置会写入 Linux 家目录（~/.codex），Windows 版 Codex 桌面应用不会读取该目录；如需配置 Windows 桌面版，请在 Windows 终端运行 bunana。',
   protocols: ['openai-response'],
   paths(ctx, paths = path) {
     const dir = paths.resolve(ctx.env.CODEX_HOME || paths.join(ctx.home, '.codex'))
@@ -61,7 +63,7 @@ export const codex = {
     ]
     return [
       { path: catalogFile, format: 'json', fields: [setting('models', rows)] },
-      { path: configFile, format: 'toml', fields },
+      { path: configFile, format: 'toml', private: true, fields },
     ]
   },
 }

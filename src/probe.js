@@ -1,6 +1,6 @@
 import { ledger } from './backups.js'
 import { document } from './formats.js'
-import { readText, checkPath } from './storage.js'
+import { checkPath, findPathKey, pathKey, readText } from './storage.js'
 import { toolFor, modelsFor } from './catalog.js'
 import { session, bootstrap } from './session.js'
 import { runtimes } from './tools/opencode.js'
@@ -22,11 +22,12 @@ export async function testTool(ctx, id) {
     throw Error('当前 Key 或分组无法使用已配置模型')
   const paths = tool.paths(ctx)
   // Releases through 0.1.2 managed only Codex's TOML. Those profiles remain testable until reconfigured.
-  const hasCatalog = id === 'codex' && Object.hasOwn(book.active, paths[1])
+  const hasCatalog = id === 'codex' && Boolean(findPathKey(book.active, paths[1]))
   const files = id === 'codex' && !hasCatalog ? paths.slice(0, 1) : paths
   const configs = files.map((file) => {
-    if (!Object.hasOwn(book.active, file)) throw Error('配置目录有变化，请重新检查')
-    return document(book.active[file].format, readText(checkPath(ctx, file)))
+    const activeKey = findPathKey(book.active, file)
+    if (!activeKey) throw Error('配置目录有变化，请重新检查')
+    return document(book.active[activeKey].format, readText(checkPath(ctx, file)))
   })
   const [first, second] = configs
   let url, key, selected
@@ -51,7 +52,8 @@ export async function testTool(ctx, id) {
   if (id === 'codex') {
     if (
       hasCatalog &&
-      (first.model_catalog_json !== paths[1] ||
+      (typeof first.model_catalog_json !== 'string' ||
+        pathKey(first.model_catalog_json) !== pathKey(paths[1]) ||
         !second.models?.some((row) => row.slug === model && row.visibility === 'list'))
     )
       throw Error('Codex 的模型列表与配置不一致，请重新同步')
@@ -84,32 +86,33 @@ export async function testTool(ctx, id) {
     headers = { 'Content-Type': 'application/json' }
   if (protocol === 'anthropic') {
     route = '/v1/messages'
-    if (id === 'claude-desktop') headers.Authorization = 'Bearer ' + key
+    if (id === 'claude' || id === 'claude-desktop') headers.Authorization = 'Bearer ' + key
     else headers['x-api-key'] = key
     headers['anthropic-version'] = '2023-06-01'
-    body = { model, messages: msg, max_tokens: 16 }
+    body = { model, messages: msg, max_tokens: 256 }
     match = (r) =>
       r.type === 'message' &&
       Array.isArray(r.content) &&
-      r.content.some((c) => c.type === 'text' && c.text)
+      r.content.some((c) => (c.type === 'text' && c.text) || (c.type === 'thinking' && c.thinking))
   } else if (protocol === 'gemini') {
     route = '/v1beta/models/' + encodeURIComponent(model) + ':generateContent'
     headers['x-goog-api-key'] = key
     body = {
       contents: [{ role: 'user', parts: [{ text }] }],
-      generationConfig: { maxOutputTokens: 16 },
+      generationConfig: { maxOutputTokens: 256 },
     }
     match = (r) => r.candidates?.[0]?.content?.parts?.some((p) => p.text)
   } else {
     headers.Authorization = 'Bearer ' + key
     if (protocol === 'openai-response') {
       route = '/v1/responses'
-      body = { model, input: text, max_output_tokens: 32 }
+      body = { model, input: text, max_output_tokens: 256 }
       match = (r) => r.object === 'response' && r.output?.length > 0
     } else {
       route = '/v1/chat/completions'
-      body = { model, messages: msg, max_tokens: 16 }
-      match = (r) => Boolean(r.choices?.[0]?.message?.content)
+      body = { model, messages: msg, max_tokens: 256 }
+      match = (r) =>
+        Boolean(r.choices?.[0]?.message?.content || r.choices?.[0]?.message?.reasoning_content)
     }
   }
   const res = await fetch(ctx.gateway + route, {

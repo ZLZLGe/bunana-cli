@@ -4,7 +4,9 @@ import path from 'node:path'
 import { createHash } from 'node:crypto'
 import { execFileSync } from 'node:child_process'
 const root = process.cwd(),
-  gateway = path.resolve(process.argv[2] || '../bananacode-gateway-cli-release')
+  gateway = path.resolve(
+    process.argv[2] || process.env.PREVIEW_GATEWAY_DIR || '../bananacode-gateway',
+  )
 const rev = execFileSync('git', ['-C', gateway, 'rev-parse', 'HEAD^{commit}'], {
   encoding: 'utf8',
 }).trim()

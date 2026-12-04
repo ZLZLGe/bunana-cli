@@ -3,7 +3,16 @@ import path from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { isDeepStrictEqual as equal } from 'node:util'
 import { document, edit, field, prune } from './formats.js'
-import { checkPath, locked, readJSON, readText, writeText, jsonText } from './storage.js'
+import {
+  checkPath,
+  findPathKey,
+  jsonText,
+  locked,
+  pathKey,
+  readJSON,
+  readText,
+  writeText,
+} from './storage.js'
 
 const ledgerPath = (ctx, tool) => checkPath(ctx, path.join(ctx.state, 'backups', tool + '.json'))
 export function ledger(ctx, tool, { resolveActive = false, legacyDir } = {}) {
@@ -26,7 +35,7 @@ export function ledger(ctx, tool, { resolveActive = false, legacyDir } = {}) {
       )
     for (const group of groups)
       if (Object.hasOwn(group, old)) {
-        if (Object.hasOwn(group, target)) throw Error('备份中存在冲突路径，请核对：' + old)
+        if (findPathKey(group, target)) throw Error('备份中存在冲突路径，请核对：' + old)
         group[target] = group[old]
         delete group[old]
       }
@@ -39,8 +48,13 @@ function capture(file) {
   return { raw, mode: raw === null ? null : fs.statSync(file).mode & 0o777 }
 }
 async function replace(file, state) {
-  await writeText(file, state.raw)
-  if (state.raw !== null && state.mode !== null && process.platform !== 'win32')
+  const isPrivate =
+    Boolean(state.private) ||
+    (process.platform !== 'win32' &&
+      typeof state.mode === 'number' &&
+      (state.mode & 0o077) === 0)
+  await writeText(file, state.raw, { private: isPrivate })
+  if (state.raw !== null && typeof state.mode === 'number' && process.platform !== 'win32')
     fs.chmodSync(file, state.mode)
 }
 export function pendingTool(ctx) {
@@ -147,22 +161,29 @@ export async function configure(
         checkPath(ctx, target)
         // A legacy baseline may also contain a newer absolute baseline for the same location.
         // The earliest file captured is the original baseline promised to the user.
-        if (restored.has(target)) continue
-        restored.add(target)
+        const key = pathKey(target)
+        if (restored.has(key)) continue
+        restored.add(key)
         snapshots[target] = capture(target)
         ops.push({ file: target, before: snapshots[target], after })
+        const activeKey = findPathKey(book.active, target)
+        if (activeKey) delete book.active[activeKey]
       }
-      // A full-file recovery detaches the restored files. Other paths retain their ownership.
-      for (const target of restored) delete book.active[target]
     } else {
       const targets =
         mode === 'restore'
           ? Object.entries(book.active).map(([path, a]) => ({ path, format: a.format, fields: [] }))
           : specs
       for (const spec of targets) {
-        const target = checkPath(ctx, path.resolve(spec.path))
+        const resolved = checkPath(ctx, path.resolve(spec.path))
+        const existingKey = findPathKey(book.active, resolved)
+        const target = mode === 'restore' && existingKey ? existingKey : resolved
         const before = capture(target)
-        const active = book.active[target] ?? { format: spec.format, original: before, owned: {} }
+        const active = (existingKey && book.active[existingKey]) || {
+          format: spec.format,
+          original: before,
+          owned: {},
+        }
         const doc = document(spec.format, before.raw)
         const original = document(spec.format, active.original.raw)
         let raw = before.raw
@@ -207,16 +228,20 @@ export async function configure(
           active.pristine =
             active.pristine === undefined || (active.pristine && before.raw === active.rendered)
           active.rendered = raw
+          if (existingKey && existingKey !== target) delete book.active[existingKey]
           book.active[target] = active
-          book.baseline[target] ??= before
+          if (!findPathKey(book.baseline, target)) book.baseline[target] = before
         }
         snapshots[target] = before
+        const isPrivate = mode === 'apply' && Boolean(spec.private)
         const newMode =
           mode === 'restore' && raw === active.original.raw
             ? active.original.mode
             : retainedField && raw === before.raw
               ? before.mode
-              : 0o600
+              : isPrivate
+                ? 0o600
+                : before.mode
         if (
           raw !== before.raw ||
           (raw !== null && process.platform !== 'win32' && newMode !== before.mode)
@@ -224,7 +249,7 @@ export async function configure(
           ops.push({
             file: target,
             before,
-            after: { raw, mode: newMode },
+            after: { raw, mode: newMode, ...(isPrivate && { private: true }) },
             format: spec.format,
             fields: changes.map((c) => c.keys),
           })
@@ -235,13 +260,17 @@ export async function configure(
     remember(book, snapshots)
     if (metadata) book.metadata = metadata
     if (!Object.keys(book.active).length) delete book.metadata
-    ops.push({ file, before: capture(file), after: { raw: jsonText(book), mode: 0o600 } })
+    ops.push({
+      file,
+      before: capture(file),
+      after: { raw: jsonText(book), mode: 0o600, private: true },
+    })
     const journal = { tool, ops, started: 0 }
     try {
       for (const op of ops) {
         if (!equal(capture(op.file), op.before)) throw Error('文件已被其他程序修改：' + op.file)
         journal.started++
-        await writeText(journalPath(ctx), jsonText(journal))
+        await writeText(journalPath(ctx), jsonText(journal), { private: true })
         await writer(op.file, op.after, replace)
       }
       await writeText(journalPath(ctx), null)

@@ -22,6 +22,7 @@ export const gemini = {
       {
         path: env,
         format: 'env',
+        private: true,
         fields: [
           setting('GOOGLE_GEMINI_BASE_URL', ctx.gateway),
           setting('GEMINI_API_KEY', key),

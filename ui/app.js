@@ -8,7 +8,8 @@ const el = (tag, text, cls) => {
 let state,
   working = false
 const note = (text) => {
-  $('notice').textContent = text
+  const box = $('notice')
+  if (box) box.textContent = text
 }
 async function api(verb, input = {}) {
   const res = await fetch(
@@ -184,6 +185,7 @@ function draw() {
         title,
         el('small', t.version ? '已安装 · ' + t.version : '未检测到安装'),
         ...(t.hint ? [el('small', t.hint)] : []),
+        ...(t.wslHint ? [el('small', t.wslHint, 'wsl-note')] : []),
         ...t.paths.map((p) => el('div', p, 'paths')),
         label,
         actions,
@@ -196,10 +198,32 @@ async function reload() {
   state = await api('state')
   draw()
 }
+let closed = false,
+  disconnected = false,
+  pinging = false
+async function ping() {
+  if (!state || closed || pinging) return
+  pinging = true
+  try {
+    await api('ping')
+    if (closed) return
+    if (disconnected) {
+      disconnected = false
+      note('')
+    }
+  } catch {
+    if (closed) return
+    disconnected = true
+    note('本地控制台连接已断开或服务已关闭，请回到终端按 o 重新打开，或重新运行 bunana。')
+  } finally {
+    pinging = false
+  }
+}
 $('close').onclick = () =>
   run(async () => {
     if (await confirmAction('关闭本地控制台？', [el('p', '工具配置将继续生效。')])) {
       await api('close')
+      closed = true
       clearInterval(heartbeat)
       document.querySelector('main').replaceChildren(el('h1', '控制台已关闭'))
       $('close').disabled = true
@@ -217,9 +241,13 @@ $('copy').onclick = () =>
     await navigator.clipboard.writeText($('report').textContent)
     note('已复制脱敏报告')
   })
-const heartbeat = setInterval(() => {
-  if (state) api('ping').catch(() => {})
-}, 30000)
+const heartbeat = setInterval(ping, 30000)
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) ping()
+})
+window.addEventListener('focus', () => {
+  ping()
+})
 reload()
   .then(() => note(state.preview ? '本地试用 · 本次配置写入隔离目录。' : ''))
   .catch((e) => note(e.message))

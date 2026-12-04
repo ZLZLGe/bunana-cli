@@ -5,6 +5,60 @@ import path from 'node:path'
 import { checkPath, privateDir } from './storage.js'
 import { toolFor } from './catalog.js'
 const run = promisify(execFile)
+export function parseAppxPackage(stdout) {
+  const text = (stdout || '').trim()
+  if (!text) return null
+  try {
+    const info = JSON.parse(text)
+    const version = typeof info?.Version === 'string' ? info.Version.trim() : ''
+    if (!/^\d+(?:\.\d+)+$/.test(version)) return null
+    const installLocation =
+      typeof info?.InstallLocation === 'string' && info.InstallLocation.trim()
+        ? info.InstallLocation.trim()
+        : null
+    return { version, ...(installLocation && { installLocation }) }
+  } catch {
+    if (/^\d+(?:\.\d+)+$/.test(text)) return { version: text }
+    return null
+  }
+}
+
+export function codexBundledCandidates(
+  ctx,
+  app,
+  platform = process.platform,
+  paths = path,
+  exists = fs.existsSync,
+  readdir = fs.readdirSync,
+) {
+  const candidates = []
+  if (platform === 'darwin' && app?.bundle) {
+    const bundled = paths.join(app.bundle, 'Resources', 'codex-cli', 'bin', 'codex')
+    if (exists(bundled)) candidates.push(bundled)
+  } else if (platform === 'win32') {
+    if (app?.installLocation) {
+      const bundled = paths.join(app.installLocation, 'app', 'resources', 'codex.exe')
+      if (exists(bundled)) candidates.push(bundled)
+    }
+    const localRoot = ctx.env?.LOCALAPPDATA || paths.join(ctx.home, 'AppData', 'Local')
+    const binRoot = paths.join(localRoot, 'OpenAI', 'Codex', 'bin')
+    if (exists(binRoot)) {
+      try {
+        const entries = readdir(binRoot, { withFileTypes: true })
+          .filter((entry) => entry.isDirectory())
+          .map((entry) => entry.name)
+          .sort((a, b) => b.localeCompare(a, undefined, { numeric: true }))
+        for (const name of entries) {
+          const exe = paths.join(binRoot, name, 'codex.exe')
+          if (exists(exe)) candidates.push(exe)
+        }
+      } catch {}
+    }
+  }
+  candidates.push('codex')
+  return candidates
+}
+
 async function installedDesktop(ctx, id) {
   const isCodex = id === 'codex'
   if (process.platform === 'darwin') {
@@ -33,12 +87,12 @@ async function installedDesktop(ctx, id) {
           '-NoProfile',
           '-NonInteractive',
           '-Command',
-          `(Get-AppxPackage -Name '${pkg}' | Select-Object -First 1).Version`,
+          `Get-AppxPackage -Name '${pkg}' | Select-Object -First 1 Version,InstallLocation | ConvertTo-Json -Compress`,
         ],
         { timeout: 4500, windowsHide: true },
       )
-      const version = stdout.trim()
-      if (/^\d+(?:\.\d+)+$/.test(version)) return { version }
+      const parsed = parseAppxPackage(stdout)
+      if (parsed) return parsed
     } catch {}
     if (!isCodex) {
       const exe = path.join(
@@ -61,14 +115,15 @@ async function installedDesktop(ctx, id) {
   return null
 }
 
-async function isolatedCommand(ctx, binary, args, maxBuffer = 16000) {
-  // Some official executables initialize their profile even for --version.
-  privateDir(checkPath(ctx, ctx.state))
-  const home = fs.mkdtempSync(path.join(ctx.state, 'detect-'))
+export function isolatedEnv(home, sourceEnv = process.env) {
   const env = {
-    PATH: process.env.PATH,
-    SystemRoot: process.env.SystemRoot,
-    PATHEXT: process.env.PATHEXT,
+    PATH: sourceEnv.PATH,
+    SystemRoot: sourceEnv.SystemRoot,
+    SystemDrive: sourceEnv.SystemDrive,
+    ComSpec: sourceEnv.ComSpec,
+    PATHEXT: sourceEnv.PATHEXT,
+    TEMP: home,
+    TMP: home,
     HOME: home,
     CFFIXED_USER_HOME: home,
     CODEX_HOME: path.join(home, '.codex'),
@@ -77,6 +132,14 @@ async function isolatedCommand(ctx, binary, args, maxBuffer = 16000) {
     LOCALAPPDATA: path.join(home, 'Local'),
     NO_COLOR: '1',
   }
+  return Object.fromEntries(Object.entries(env).filter(([, value]) => value !== undefined))
+}
+
+async function isolatedCommand(ctx, binary, args, maxBuffer = 16000) {
+  // Some official executables initialize their profile even for --version.
+  privateDir(checkPath(ctx, ctx.state))
+  const home = fs.mkdtempSync(path.join(ctx.state, 'detect-'))
+  const env = isolatedEnv(home)
   try {
     const useCmd = process.platform === 'win32' && !path.isAbsolute(binary)
     const { stdout } = await run(
@@ -94,7 +157,7 @@ async function isolatedCommand(ctx, binary, args, maxBuffer = 16000) {
   } catch {
     return null
   } finally {
-    fs.rmSync(home, { recursive: true, force: true, maxRetries: 3, retryDelay: 40 })
+    fs.rmSync(home, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 })
   }
 }
 
@@ -113,8 +176,7 @@ export async function detect(ctx, id) {
 // Use the installed client's own capabilities for exact model IDs. No account or user config is read.
 export async function bundledCodexModels(ctx) {
   const app = await installedDesktop(ctx, 'codex')
-  const bundled = app?.bundle && path.join(app.bundle, 'Resources', 'codex-cli', 'bin', 'codex')
-  for (const binary of [bundled && fs.existsSync(bundled) && bundled, 'codex'].filter(Boolean)) {
+  for (const binary of codexBundledCandidates(ctx, app)) {
     const output = await isolatedCommand(
       ctx,
       binary,

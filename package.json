@@ -2,6 +2,13 @@
   "name": "bunana",
   "version": "0.2.0",
   "homepage": "https://bananacode.online/docs/gateway",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/ZLZLGe/bunana-cli.git"
+  },
+  "bugs": {
+    "url": "https://github.com/ZLZLGe/bunana-cli/issues"
+  },
   "publishConfig": {
     "access": "public",
     "registry": "https://registry.npmjs.org/"

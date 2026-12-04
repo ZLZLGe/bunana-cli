@@ -27,6 +27,7 @@ header strong {
   letter-spacing: -0.04em;
 }
 .mark {
+  flex: none;
   background: #ffda62;
   color: #292820;
   display: grid;
@@ -236,6 +237,9 @@ dialog label {
 button[hidden] {
   display: none;
 }
+.wsl-note {
+  color: #7a5300;
+}
 @media (max-width: 700px) {
   header {
     padding: 0 16px;
@@ -256,5 +260,11 @@ button[hidden] {
   }
   #account > a {
     margin-inline-start: 0;
+  }
+}
+@media (max-width: 420px) {
+  header > .division,
+  header > .subtitle {
+    display: none;
   }
 }

@@ -18,6 +18,12 @@ export function usable(token, now = Date.now() / 1000) {
 }
 const media =
   /(?:^|[-_:. /])(image|imagen|tts|whisper|audio|speech|transcribe|transcription|embedding[s]?|moderation|rerank(?:er)?|sora|veo|video|dall-e)(?:$|[-_:. /])/i
+export function presetFor(id, data) {
+  const key =
+    { claude: 'claude_code', 'claude-desktop': 'claude_code', gemini: 'gemini_cli' }[id] || id
+  return data?.catalog?.recommended_presets?.[key] || null
+}
+
 export function modelsFor(id, data, token) {
   const tool = toolFor(id),
     cat = data.catalog
@@ -58,10 +64,7 @@ export function modelsFor(id, data, token) {
     }
     if (compatible.length) models.push({ id: name, protocol: compatible[0] })
   }
-  const preset =
-    cat.recommended_presets?.[
-      { claude: 'claude_code', 'claude-desktop': 'claude_code', gemini: 'gemini_cli' }[id] || id
-    ]?.default_model
+  const preset = presetFor(id, data)?.default_model
   return models.sort(
     (a, b) => Number(b.id === preset) - Number(a.id === preset) || a.id.localeCompare(b.id),
   )

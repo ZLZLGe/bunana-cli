@@ -40,6 +40,35 @@ export function checkPath(ctx, file) {
   }
   return file
 }
+const removeOpts = { force: true, maxRetries: 5, retryDelay: 50 }
+const winSidCache = new WeakMap()
+
+export function isWSL(ctx, platform = ctx?.platform ?? process.platform) {
+  if (platform !== 'linux') return false
+  const env = ctx?.preview ? process.env : (ctx?.env ?? process.env)
+  return Boolean(env?.WSL_DISTRO_NAME)
+}
+
+export function pathKey(file, platform = process.platform) {
+  if (platform !== 'win32') return file
+  return path.win32.normalize(file).toLowerCase()
+}
+
+export function findPathKey(map, target, platform = process.platform) {
+  if (!map) return null
+  if (Object.hasOwn(map, target)) return target
+  if (platform !== 'win32') return null
+  const key = pathKey(target, platform)
+  return Object.keys(map).find((k) => pathKey(k, platform) === key) ?? null
+}
+
+export function redactError(err, fallback = '操作失败') {
+  const raw = typeof err === 'string' ? err : err?.message || fallback
+  return String(raw)
+    .replace(/(?:sk-|bc_)[\w-]{6,}|Bearer\s+\S+/gi, '[已隐藏]')
+    .replace(/\beyJ[A-Za-z0-9_-]{6,}\.[A-Za-z0-9_-]{6,}(?:\.[A-Za-z0-9_-]+)?/g, '[已隐藏]')
+}
+
 export function protect(
   file,
   directory = false,
@@ -47,14 +76,26 @@ export function protect(
   execute = execFileSync,
 ) {
   if (platform !== 'win32') return fs.chmodSync(file, directory ? 0o700 : 0o600)
-  const identity = execute('whoami', ['/user', '/fo', 'csv', '/nh'], { encoding: 'utf8' })
-  const sid = identity.match(/S-1-[0-9-]+/)?.[0]
-  if (!sid) throw Error('无法识别当前 Windows 用户')
-  execute(
-    'icacls',
-    [file, '/inheritance:r', '/grant:r', '*' + sid + (directory ? ':(OI)(CI)F' : ':F')],
-    { stdio: 'ignore' },
-  )
+  let sid = winSidCache.get(execute)
+  if (!sid) {
+    const identity = execute('whoami', ['/user', '/fo', 'csv', '/nh'], {
+      encoding: 'utf8',
+      windowsHide: true,
+    })
+    sid = identity.match(/S-1-[0-9-]+/)?.[0]
+    if (!sid) throw Error('无法识别当前 Windows 用户')
+    winSidCache.set(execute, sid)
+  }
+  const perms = directory ? ':(OI)(CI)F' : ':F'
+  try {
+    execute(
+      'icacls',
+      [file, '/inheritance:r', '/grant:r', '*' + sid + perms, '/grant:r', '*S-1-5-18' + perms],
+      { stdio: 'ignore', windowsHide: true },
+    )
+  } catch {
+    // Non-NTFS filesystems (FAT32/exFAT/SMB) do not support NTFS ACLs.
+  }
 }
 
 export function privateDir(dir) {
@@ -80,17 +121,17 @@ export function readJSON(file, fallback = null) {
     throw Error('本地状态文件格式有误，请检查 ' + path.basename(file))
   }
 }
-export async function writeText(file, value) {
+export async function writeText(file, value, { private: isPrivate = false } = {}) {
   if (value === null) {
-    fs.rmSync(file, { force: true })
+    fs.rmSync(file, removeOpts)
     return
   }
-  fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 })
+  fs.mkdirSync(path.dirname(file), { recursive: true, mode: isPrivate ? 0o700 : 0o755 })
   const tmp = path.join(path.dirname(file), '.bunana-' + randomUUID() + '.tmp')
-  const fd = fs.openSync(tmp, 'wx', 0o600)
+  const fd = fs.openSync(tmp, 'wx', isPrivate ? 0o600 : 0o666)
   try {
     try {
-      protect(tmp)
+      if (isPrivate) protect(tmp)
       fs.writeFileSync(fd, value)
       fs.fsyncSync(fd)
     } finally {
@@ -106,11 +147,11 @@ export async function writeText(file, value) {
       }
     }
   } finally {
-    fs.rmSync(tmp, { force: true })
+    fs.rmSync(tmp, removeOpts)
   }
 }
 export const jsonText = (x) => JSON.stringify(x, null, 2) + '\n'
-export async function locked(ctx, scope, action) {
+export async function locked(ctx, scope, action, { link = fs.linkSync } = {}) {
   checkPath(ctx, ctx.state)
   privateDir(ctx.state)
   const file = path.join(ctx.state, scope + '.lock')
@@ -119,36 +160,75 @@ export async function locked(ctx, scope, action) {
   fs.writeFileSync(ticket, String(process.pid), { mode: 0o600, flag: 'wx' })
   try {
     const until = Date.now() + 15000
+    let useLink = true
+    let emptySeen = false
     for (;;) {
       try {
-        fs.linkSync(ticket, file)
+        if (useLink) {
+          link(ticket, file)
+        } else {
+          const fd = fs.openSync(file, 'wx', 0o600)
+          try {
+            fs.writeFileSync(fd, String(process.pid))
+          } finally {
+            fs.closeSync(fd)
+          }
+        }
         break
       } catch (e) {
+        if (
+          useLink &&
+          ['ENOTSUP', 'EOPNOTSUPP', 'ENOSYS', 'EXDEV', 'EPERM', 'UNKNOWN'].includes(e.code)
+        ) {
+          useLink = false
+          continue
+        }
         if (e.code !== 'EEXIST') throw e
-        let pid
+        let raw
         try {
-          pid = Number(fs.readFileSync(file, 'utf8'))
+          raw = fs.readFileSync(file, 'utf8')
         } catch (err) {
           if (err.code === 'ENOENT') continue
           throw err
         }
-        try {
-          process.kill(pid, 0)
-        } catch (err) {
-          if (err.code === 'ESRCH') {
-            // Serialize reclamation: a second waiter must not unlink the next live owner's lock.
-            const guard = file + '.reclaim'
-            let held = false
-            try {
-              fs.mkdirSync(guard)
-              held = true
-              if (fs.existsSync(file) && fs.readFileSync(file, 'utf8') === String(pid))
-                fs.rmSync(file, { force: true })
-            } catch (reclaim) {
-              if (!['EEXIST', 'ENOENT'].includes(reclaim.code)) throw reclaim
-            } finally {
-              if (held) fs.rmdirSync(guard)
+        const trimmed = raw.trim()
+        const pid = Number(trimmed)
+        let dead = false
+        if (!trimmed) {
+          // Wait one tick in case a non-link fallback writer has not flushed its PID yet.
+          if (emptySeen) dead = true
+          else emptySeen = true
+        } else if (!Number.isInteger(pid) || pid <= 0) {
+          dead = true
+        } else {
+          emptySeen = false
+          try {
+            process.kill(pid, 0)
+          } catch (err) {
+            if (err.code === 'ESRCH') dead = true
+            else if (err.code !== 'EPERM') throw err
+          }
+        }
+        if (dead) {
+          // Serialize reclamation: a second waiter must not unlink the next live owner's lock.
+          const guard = file + '.reclaim'
+          let held = false
+          try {
+            fs.mkdirSync(guard)
+            held = true
+            if (fs.existsSync(file) && fs.readFileSync(file, 'utf8') === raw)
+              fs.rmSync(file, removeOpts)
+          } catch (reclaim) {
+            if (reclaim.code === 'EEXIST') {
+              try {
+                if (Date.now() - fs.statSync(guard).mtimeMs > 5000)
+                  fs.rmSync(guard, { recursive: true, ...removeOpts })
+              } catch {}
+            } else if (reclaim.code !== 'ENOENT') {
+              throw reclaim
             }
+          } finally {
+            if (held) fs.rmSync(guard, { recursive: true, ...removeOpts })
           }
         }
         if (Date.now() >= until) throw Error('另一个 BuNaNa 操作正在进行，请稍后重试')
@@ -158,9 +238,9 @@ export async function locked(ctx, scope, action) {
     try {
       return await action()
     } finally {
-      fs.rmSync(file, { force: true })
+      fs.rmSync(file, removeOpts)
     }
   } finally {
-    fs.rmSync(ticket, { force: true })
+    fs.rmSync(ticket, removeOpts)
   }
 }

@@ -183,4 +183,54 @@ test('新安装及格式错误的 Claude 档案均可安全处理', async (t) =>
     claudeDesktop.paths({ home, env: { XDG_CONFIG_HOME: home } }, path.posix, 'linux')[3],
     path.join(home, 'Claude', 'claude_desktop_config.json'),
   )
+  // Only the credential profile file is marked private; desktop config files stay non-private.
+  assert.deepEqual(
+    specs.map((s) => Boolean(s.private)),
+    [true, false, false, false],
+  )
+})
+
+test('Windows Claude 桌面版优先探测 MSIX 虚拟目录，其次 %APPDATA%，最后回退 %LOCALAPPDATA%', (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'bunana-win-claude-'))
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }))
+  const local = path.join(root, 'AppData', 'Local')
+  const roaming = path.join(root, 'AppData', 'Roaming')
+
+  // 1. Standalone %APPDATA%\Claude (when both APPDATA and LOCALAPPDATA are set)
+  const standalone = claudeDesktop.paths(
+    { home: root, env: { APPDATA: roaming, LOCALAPPDATA: local } },
+    path.posix,
+    'win32',
+  )
+  assert.equal(standalone[3], path.join(roaming, 'Claude', 'claude_desktop_config.json'))
+  assert.equal(standalone[2], path.join(roaming, 'Claude-3p', 'claude_desktop_config.json'))
+
+  // 2. Existing %LOCALAPPDATA%\Claude without Roaming falls back to LOCALAPPDATA
+  fs.mkdirSync(path.join(local, 'Claude'), { recursive: true })
+  const localOnly = claudeDesktop.paths(
+    { home: root, env: { APPDATA: roaming, LOCALAPPDATA: local } },
+    path.posix,
+    'win32',
+  )
+  assert.equal(localOnly[3], path.join(local, 'Claude', 'claude_desktop_config.json'))
+
+  // 3. Existing %APPDATA%\Claude takes precedence over LOCALAPPDATA
+  fs.mkdirSync(path.join(roaming, 'Claude'), { recursive: true })
+  const roamingWins = claudeDesktop.paths(
+    { home: root, env: { APPDATA: roaming, LOCALAPPDATA: local } },
+    path.posix,
+    'win32',
+  )
+  assert.equal(roamingWins[3], path.join(roaming, 'Claude', 'claude_desktop_config.json'))
+
+  // 4. MSIX Packages\Claude_*\LocalCache\Roaming takes top priority when present
+  const msixRoaming = path.join(local, 'Packages', 'Claude_pzs8sxrjxfjjc', 'LocalCache', 'Roaming')
+  fs.mkdirSync(path.join(msixRoaming, 'Claude'), { recursive: true })
+  const msix = claudeDesktop.paths(
+    { home: root, env: { APPDATA: roaming, LOCALAPPDATA: local } },
+    path.posix,
+    'win32',
+  )
+  assert.equal(msix[3], path.join(msixRoaming, 'Claude', 'claude_desktop_config.json'))
+  assert.equal(msix[2], path.join(msixRoaming, 'Claude-3p', 'claude_desktop_config.json'))
 })

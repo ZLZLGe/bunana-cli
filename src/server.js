@@ -2,6 +2,7 @@ import http from 'node:http'
 import { randomBytes, timingSafeEqual } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { URL } from 'node:url'
+import { redactError } from './storage.js'
 const secret = () => randomBytes(32).toString('hex')
 const same = (a, b) =>
   typeof a === 'string' &&
@@ -15,7 +16,7 @@ const assets = {
   '/app.js': ['app.js', 'text/javascript; charset=utf-8'],
   '/style.css': ['style.css', 'text/css; charset=utf-8'],
 }
-export async function serve(actions) {
+export async function serve(actions, { pingGraceMs = 240000, idleTimeoutMs = 900000 } = {}) {
   let nonce,
     expires,
     origin,
@@ -50,6 +51,9 @@ export async function serve(actions) {
       return reject(400)
     }
     if (url.origin !== origin) return reject(403)
+    const fetchSite = req.headers['sec-fetch-site']
+    if (url.pathname.startsWith('/api/') && fetchSite && fetchSite !== 'same-origin')
+      return reject(403)
     const cookie = (req.headers.cookie || '')
       .split(';')
       .map((v) => v.trim())
@@ -109,7 +113,7 @@ export async function serve(actions) {
         return
       }
       if (
-        !['apply', 'restore', 'switch', 'test', 'diagnose', 'logout'].includes(verb) ||
+        !['apply', 'restore', 'switch', 'test', 'diagnose'].includes(verb) ||
         !Object.hasOwn(actions, verb)
       )
         return reject(404)
@@ -117,11 +121,7 @@ export async function serve(actions) {
       res.end(JSON.stringify(reply || {}))
     } catch (e) {
       res.statusCode = 400
-      const message = String(e.message || '操作失败').replace(
-        /(?:sk-|bc_)[\w-]{6,}|Bearer\s+\S+/gi,
-        '[已隐藏]',
-      )
-      res.end(JSON.stringify({ message }))
+      res.end(JSON.stringify({ message: redactError(e) }))
     }
   })
   server.requestTimeout = 30000
@@ -133,7 +133,7 @@ export async function serve(actions) {
   origin = 'http://127.0.0.1:' + server.address().port
   cookieName = 'bunana_' + server.address().port
   const timer = setInterval(() => {
-    if (Date.now() - lastPing > 90000 || Date.now() - lastUse > 900000) close()
+    if (Date.now() - lastPing > pingGraceMs || Date.now() - lastUse > idleTimeoutMs) close()
   }, 5000)
   function close() {
     clearInterval(timer)
